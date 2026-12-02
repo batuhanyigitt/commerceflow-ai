@@ -3,39 +3,89 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from commerceflow import __version__
 from commerceflow.config import Settings, load_dotenv
+from commerceflow.pipeline import IngestStatus, ingest_woocommerce_webhook
+from commerceflow.store.base import Store
 
 log = logging.getLogger("commerceflow.api")
 
+# 2xx tells WooCommerce "delivered, don't retry". 4xx/5xx counts as a failed delivery (it will retry).
+STATUS_CODES = {
+    IngestStatus.ACCEPTED: 202,
+    IngestStatus.DUPLICATE: 200,
+    IngestStatus.PING: 200,
+    IngestStatus.IGNORED_TOPIC: 202,
+    IngestStatus.INVALID_SIGNATURE: 401,
+    IngestStatus.INVALID_PAYLOAD: 400,
+}
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+
+def create_app(settings: Settings | None = None, store: Store | None = None) -> FastAPI:
     if settings is None:
         load_dotenv()
         settings = Settings.from_env()
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-    app = FastAPI(title="CommerceFlow AI", version=__version__)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # Runs once at startup (before yield) and once at shutdown (after yield).
+        # Fail fast here: a missing secret should stop the server, not surface on the first webhook.
+        settings.require("woo_webhook_secret")
+        if store is not None:  # tests inject an InMemoryStore
+            app.state.store = store
+            yield
+        else:
+            settings.require("database_url")
+            from commerceflow.store.postgres import PostgresStore  # only the real server needs psycopg
+
+            pg = PostgresStore(settings.database_url)
+            app.state.store = pg
+            try:
+                yield
+            finally:
+                pg.close()  # return every connection to PostgreSQL on shutdown
+
+    app = FastAPI(title="CommerceFlow AI", version=__version__, lifespan=lifespan)
     app.state.settings = settings
 
     @app.get("/health")
     def health() -> dict[str, str]:
+        """Liveness: the process is up. The Docker HEALTHCHECK uses this."""
         return {"status": "ok", "version": __version__}
+
+    @app.get("/health/ready")
+    def ready(request: Request) -> JSONResponse:
+        """Readiness: we can actually do work, i.e. the database answers."""
+        try:
+            request.app.state.store.ping()
+        except Exception as exc:  # report, don't crash
+            return JSONResponse({"status": "unavailable", "error": type(exc).__name__}, status_code=503)
+        return JSONResponse({"status": "ready"})
 
     @app.post("/webhooks/woocommerce")
     async def woocommerce_webhook(request: Request) -> JSONResponse:
-        # Day 7: just prove that WooCommerce reaches us. Day 8 adds signature checks and storage.
-        body = await request.body()
-        if body.startswith(b"webhook_id="):
-            # WooCommerce sends this "ping" when a webhook is saved and accepts exactly 200, not 202.
-            log.info("webhook ping: %s", body.decode("utf-8", errors="replace"))
-            return JSONResponse({"status": "ping"}, status_code=200)
-        log.info("webhook topic=%s bytes=%d", request.headers.get("x-wc-webhook-topic"), len(body))
-        return JSONResponse({"status": "received"}, status_code=202)
+        body = await request.body()  # raw bytes: the signature is computed over exactly these
+        # The pipeline is synchronous (psycopg, locks). Run it in a worker thread so it doesn't block the event loop.
+        result = await run_in_threadpool(
+            ingest_woocommerce_webhook,
+            request.app.state.store,
+            settings.woo_webhook_secret,
+            body,
+            dict(request.headers),
+        )
+        log.info("webhook %s order=%s event=%s %s", result.status, result.order_id, result.event_id, result.detail)
+        content: dict[str, object] = {"status": result.status.value}
+        if result.event_id:
+            content["event_id"] = result.event_id
+        return JSONResponse(content, status_code=STATUS_CODES[result.status])
 
     return app
 

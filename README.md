@@ -81,3 +81,34 @@ evals/datasets/   hand-written expected outcomes
 woo/              WooCommerce sandbox (Docker) and dev-only mu-plugins
 tests/
 ```
+
+## Webhook ingestion (day 8)
+
+`POST /webhooks/woocommerce` → verify the HMAC signature over the raw body → normalize → store once.
+
+| Result | HTTP | Meaning |
+|---|---|---|
+| accepted | 202 | new event, stored |
+| duplicate | 200 | same order state seen before (retry, replay) |
+| ping | 200 | WooCommerce connection test |
+| ignored_topic | 202 | not an order topic |
+| invalid_signature | 401 | missing or wrong `X-WC-Webhook-Signature` |
+| invalid_payload | 400 | signed, but not a valid order |
+
+Guarantees, each covered by tests:
+
+- **Idempotent:** the event id is a hash of topic + order + normalized state, enforced by a `UNIQUE`
+  constraint. 10 concurrent copies → 1 row (`tests/db/test_postgres_store.py`).
+- **Out-of-order safe:** an older `date_modified` never overwrites a newer order state.
+- **Atomic:** the event and the order change are written in one transaction.
+- **Fail fast:** the API refuses to start without `WOO_WEBHOOK_SECRET` / `DATABASE_URL`;
+  `/health/ready` returns 503 when PostgreSQL is down.
+
+Try it locally:
+
+```bash
+python scripts/send_test_webhook.py --order 1002 --concurrency 10   # one 202, nine 200
+python scripts/send_test_webhook.py --order 1002 --tamper            # 401
+bash scripts/sql/idempotency_demo.sh                                 # 10 psql sessions, 1 row
+make test-db                                                         # DB tests on a separate *_test database
+```

@@ -1,4 +1,4 @@
-.PHONY: install up down migrate api test lint
+.PHONY: install up down migrate api test lint test-db
 
 install:  ## create venv and install the package with dev tools
 	python3.12 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
@@ -26,3 +26,7 @@ woo-up:  ## start the WooCommerce sandbox on http://localhost:8080
 
 woo-down:
 	docker compose -f woo/docker-compose.woo.yml down
+
+test-db:  ## DB tests on a separate *_test database (its tables get truncated)
+	docker compose exec -T db createdb -U commerceflow commerceflow_test 2>/dev/null || true
+	TEST_DATABASE_URL=postgresql://commerceflow:commerceflow@localhost:5432/commerceflow_test python -m pytest -m db -v

@@ -35,6 +35,7 @@ class Settings(BaseModel):
     woo_auth_user: str = ""
     woo_auth_password: str = ""
     woo_timeout_s: float = 10.0
+    woo_webhook_secret: str = ""
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
