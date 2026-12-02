@@ -1,0 +1,68 @@
+{
+  "id": 1023,
+  "number": "1023",
+  "status": "processing",
+  "currency": "TRY",
+  "date_created_gmt": "2026-12-02T14:51:00",
+  "date_modified_gmt": "2026-12-02T14:56:00",
+  "discount_total": "0.00",
+  "shipping_total": "99.90",
+  "total_tax": "199.94",
+  "total": "1199.64",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.23",
+  "customer_note": "Almanya'daki annem için hediye.",
+  "billing": {
+    "first_name": "Anna",
+    "last_name": "Yılmaz",
+    "company": "",
+    "address_1": "Testowa 65",
+    "address_2": "",
+    "city": "İzmir",
+    "state": "",
+    "postcode": "35000",
+    "country": "TR",
+    "email": "anna.yilmaz@example.com",
+    "phone": "+00 555 211579"
+  },
+  "shipping": {
+    "first_name": "Anna",
+    "last_name": "Yılmaz",
+    "company": "",
+    "address_1": "Teststraße 81",
+    "address_2": "",
+    "city": "Berlin",
+    "state": "",
+    "postcode": "10115",
+    "country": "DE",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Ceramic Mug",
+      "product_id": 101,
+      "variation_id": 0,
+      "quantity": 2,
+      "sku": "MUG-CER-01",
+      "price": 449.9,
+      "subtotal": "899.80",
+      "subtotal_tax": "179.96",
+      "total": "899.80",
+      "total_tax": "179.96"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "99.90",
+      "total_tax": "19.98"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

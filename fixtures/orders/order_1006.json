@@ -1,0 +1,68 @@
+{
+  "id": 1006,
+  "number": "1006",
+  "status": "cancelled",
+  "currency": "TRY",
+  "date_created_gmt": "2026-12-02T04:22:00",
+  "date_modified_gmt": "2026-12-02T04:27:00",
+  "discount_total": "0.00",
+  "shipping_total": "99.90",
+  "total_tax": "289.92",
+  "total": "1739.52",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.6",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Can",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Testowa 13",
+    "address_2": "",
+    "city": "İstanbul",
+    "state": "",
+    "postcode": "34000",
+    "country": "TR",
+    "email": "can.kowalska@example.com",
+    "phone": "+00 555 476417"
+  },
+  "shipping": {
+    "first_name": "Can",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Teststraße 45",
+    "address_2": "",
+    "city": "Ankara",
+    "state": "",
+    "postcode": "06000",
+    "country": "TR",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Ceramic Mug",
+      "product_id": 101,
+      "variation_id": 0,
+      "quantity": 3,
+      "sku": "MUG-CER-01",
+      "price": 449.9,
+      "subtotal": "1349.70",
+      "subtotal_tax": "269.94",
+      "total": "1349.70",
+      "total_tax": "269.94"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "99.90",
+      "total_tax": "19.98"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

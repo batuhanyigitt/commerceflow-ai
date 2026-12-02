@@ -1,0 +1,68 @@
+{
+  "id": 1010,
+  "number": "1010",
+  "status": "checkout-draft",
+  "currency": "EUR",
+  "date_created_gmt": "2026-12-02T06:50:00",
+  "date_modified_gmt": "2026-12-02T06:55:00",
+  "discount_total": "0.00",
+  "shipping_total": "4.90",
+  "total_tax": "2.74",
+  "total": "17.14",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.10",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Elif",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Testowa 49",
+    "address_2": "",
+    "city": "Berlin",
+    "state": "",
+    "postcode": "10115",
+    "country": "DE",
+    "email": "elif.kowalska@example.com",
+    "phone": "+00 555 391476"
+  },
+  "shipping": {
+    "first_name": "Elif",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Teststraße 59",
+    "address_2": "",
+    "city": "Berlin",
+    "state": "",
+    "postcode": "10115",
+    "country": "DE",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Green Tea 100g",
+      "product_id": 102,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "TEA-GRN-100",
+      "price": 9.5,
+      "subtotal": "9.50",
+      "subtotal_tax": "1.81",
+      "total": "9.50",
+      "total_tax": "1.81"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "4.90",
+      "total_tax": "0.93"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

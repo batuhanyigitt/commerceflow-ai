@@ -1,0 +1,68 @@
+{
+  "id": 1002,
+  "number": "1002",
+  "status": "processing",
+  "currency": "EUR",
+  "date_created_gmt": "2026-12-02T01:54:00",
+  "date_modified_gmt": "2026-12-02T01:59:00",
+  "discount_total": "0.00",
+  "shipping_total": "4.90",
+  "total_tax": "9.46",
+  "total": "59.26",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.2",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Jan",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Testowa 5",
+    "address_2": "",
+    "city": "Hamburg",
+    "state": "",
+    "postcode": "20095",
+    "country": "DE",
+    "email": "jan.kowalska@example.com",
+    "phone": "+00 555 131244"
+  },
+  "shipping": {
+    "first_name": "Jan",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Teststraße 12",
+    "address_2": "",
+    "city": "München",
+    "state": "",
+    "postcode": "80331",
+    "country": "DE",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Steel Kettle 1L",
+      "product_id": 103,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "KTL-STL-1L",
+      "price": 44.9,
+      "subtotal": "44.90",
+      "subtotal_tax": "8.53",
+      "total": "44.90",
+      "total_tax": "8.53"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "4.90",
+      "total_tax": "0.93"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

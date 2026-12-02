@@ -1,0 +1,68 @@
+{
+  "id": 1018,
+  "number": "1018",
+  "status": "processing",
+  "currency": "EUR",
+  "date_created_gmt": "2026-12-02T11:46:00",
+  "date_modified_gmt": "2026-12-02T11:51:00",
+  "discount_total": "0.00",
+  "shipping_total": "4.90",
+  "total_tax": "152.74",
+  "total": "956.64",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.18",
+  "customer_note": "Bitte vor der Lieferung anrufen.",
+  "billing": {
+    "first_name": "Can",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Testowa 64",
+    "address_2": "",
+    "city": "Berlin",
+    "state": "",
+    "postcode": "10115",
+    "country": "DE",
+    "email": "can.weber@example.com",
+    "phone": "+00 555 195325"
+  },
+  "shipping": {
+    "first_name": "Can",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Teststraße 97",
+    "address_2": "",
+    "city": "Hamburg",
+    "state": "",
+    "postcode": "20095",
+    "country": "DE",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Oak Dining Table",
+      "product_id": 105,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "TBL-OAK-180",
+      "price": 799.0,
+      "subtotal": "799.00",
+      "subtotal_tax": "151.81",
+      "total": "799.00",
+      "total_tax": "151.81"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "4.90",
+      "total_tax": "0.93"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

@@ -1,0 +1,68 @@
+{
+  "id": 1009,
+  "number": "1009",
+  "status": "refunded",
+  "currency": "PLN",
+  "date_created_gmt": "2026-12-02T06:13:00",
+  "date_modified_gmt": "2026-12-02T06:18:00",
+  "discount_total": "0.00",
+  "shipping_total": "15.00",
+  "total_tax": "14.72",
+  "total": "78.72",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.9",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Marta",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Testowa 6",
+    "address_2": "",
+    "city": "Kraków",
+    "state": "",
+    "postcode": "30-001",
+    "country": "PL",
+    "email": "marta.weber@example.com",
+    "phone": "+00 555 793384"
+  },
+  "shipping": {
+    "first_name": "Marta",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Teststraße 30",
+    "address_2": "",
+    "city": "Poznań",
+    "state": "",
+    "postcode": "60-001",
+    "country": "PL",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Ceramic Mug",
+      "product_id": 101,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "MUG-CER-01",
+      "price": 49.0,
+      "subtotal": "49.00",
+      "subtotal_tax": "11.27",
+      "total": "49.00",
+      "total_tax": "11.27"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "15.00",
+      "total_tax": "3.45"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

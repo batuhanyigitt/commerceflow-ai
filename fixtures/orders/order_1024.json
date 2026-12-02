@@ -1,0 +1,68 @@
+{
+  "id": 1024,
+  "number": "1024",
+  "status": "processing",
+  "currency": "EUR",
+  "date_created_gmt": "2026-12-02T15:28:00",
+  "date_modified_gmt": "2026-12-02T15:33:00",
+  "discount_total": "0.00",
+  "shipping_total": "4.90",
+  "total_tax": "21.64",
+  "total": "135.54",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.24",
+  "customer_note": "Geschenk für meinen Bruder in Polen.",
+  "billing": {
+    "first_name": "Elif",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Testowa 98",
+    "address_2": "",
+    "city": "Berlin",
+    "state": "",
+    "postcode": "10115",
+    "country": "DE",
+    "email": "elif.weber@example.com",
+    "phone": "+00 555 269396"
+  },
+  "shipping": {
+    "first_name": "Elif",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Teststraße 70",
+    "address_2": "",
+    "city": "Warszawa",
+    "state": "",
+    "postcode": "00-001",
+    "country": "PL",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Brass Lamp",
+      "product_id": 106,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "LMP-BRS-01",
+      "price": 109.0,
+      "subtotal": "109.00",
+      "subtotal_tax": "20.71",
+      "total": "109.00",
+      "total_tax": "20.71"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "4.90",
+      "total_tax": "0.93"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

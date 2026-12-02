@@ -1,0 +1,68 @@
+{
+  "id": 1022,
+  "number": "1022",
+  "status": "processing",
+  "currency": "PLN",
+  "date_created_gmt": "2026-12-02T14:14:00",
+  "date_modified_gmt": "2026-12-02T14:19:00",
+  "discount_total": "0.00",
+  "shipping_total": "15.00",
+  "total_tax": "46.92",
+  "total": "250.92",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.22",
+  "customer_note": "To prezent dla siostry, mieszka w Berlinie.",
+  "billing": {
+    "first_name": "Elif",
+    "last_name": "Demir",
+    "company": "",
+    "address_1": "Testowa 56",
+    "address_2": "",
+    "city": "Poznań",
+    "state": "",
+    "postcode": "60-001",
+    "country": "PL",
+    "email": "elif.demir@example.com",
+    "phone": "+00 555 265840"
+  },
+  "shipping": {
+    "first_name": "Elif",
+    "last_name": "Demir",
+    "company": "",
+    "address_1": "Teststraße 59",
+    "address_2": "",
+    "city": "München",
+    "state": "",
+    "postcode": "80331",
+    "country": "DE",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Steel Kettle 1L",
+      "product_id": 103,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "KTL-STL-1L",
+      "price": 189.0,
+      "subtotal": "189.00",
+      "subtotal_tax": "43.47",
+      "total": "189.00",
+      "total_tax": "43.47"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "15.00",
+      "total_tax": "3.45"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

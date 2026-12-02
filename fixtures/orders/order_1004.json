@@ -1,0 +1,68 @@
+{
+  "id": 1004,
+  "number": "1004",
+  "status": "completed",
+  "currency": "PLN",
+  "date_created_gmt": "2026-12-02T03:08:00",
+  "date_modified_gmt": "2026-12-02T03:13:00",
+  "discount_total": "0.00",
+  "shipping_total": "15.00",
+  "total_tax": "210.22",
+  "total": "1124.22",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.4",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Deniz",
+    "last_name": "Lewandowski",
+    "company": "",
+    "address_1": "Testowa 76",
+    "address_2": "",
+    "city": "Poznań",
+    "state": "",
+    "postcode": "60-001",
+    "country": "PL",
+    "email": "deniz.lewandowski@example.com",
+    "phone": "+00 555 391704"
+  },
+  "shipping": {
+    "first_name": "Deniz",
+    "last_name": "Lewandowski",
+    "company": "",
+    "address_1": "Teststraße 1",
+    "address_2": "",
+    "city": "Warszawa",
+    "state": "",
+    "postcode": "00-001",
+    "country": "PL",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Oak Chair",
+      "product_id": 104,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "CHR-OAK-01",
+      "price": 899.0,
+      "subtotal": "899.00",
+      "subtotal_tax": "206.77",
+      "total": "899.00",
+      "total_tax": "206.77"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "15.00",
+      "total_tax": "3.45"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

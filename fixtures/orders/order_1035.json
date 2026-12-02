@@ -1,0 +1,68 @@
+{
+  "id": 1035,
+  "number": "1035",
+  "status": "awaiting-shipment",
+  "currency": "PLN",
+  "date_created_gmt": "2026-12-01T12:55:00",
+  "date_modified_gmt": "2026-12-01T13:00:00",
+  "discount_total": "0.00",
+  "shipping_total": "15.00",
+  "total_tax": "12.42",
+  "total": "66.42",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.35",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Paul",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Testowa 25",
+    "address_2": "",
+    "city": "Warszawa",
+    "state": "",
+    "postcode": "00-001",
+    "country": "PL",
+    "email": "paul.weber@example.com",
+    "phone": "+00 555 198907"
+  },
+  "shipping": {
+    "first_name": "Paul",
+    "last_name": "Weber",
+    "company": "",
+    "address_1": "Teststraße 13",
+    "address_2": "",
+    "city": "Warszawa",
+    "state": "",
+    "postcode": "00-001",
+    "country": "PL",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Green Tea 100g",
+      "product_id": 102,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "TEA-GRN-100",
+      "price": 39.0,
+      "subtotal": "39.00",
+      "subtotal_tax": "8.97",
+      "total": "39.00",
+      "total_tax": "8.97"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "15.00",
+      "total_tax": "3.45"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

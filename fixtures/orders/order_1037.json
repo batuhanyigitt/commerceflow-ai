@@ -1,0 +1,68 @@
+{
+  "id": 1037,
+  "number": "1037",
+  "status": "processing",
+  "currency": "CHF",
+  "date_created_gmt": "2026-12-01T14:09:00",
+  "date_modified_gmt": "2026-12-01T14:14:00",
+  "discount_total": "0.00",
+  "shipping_total": "7.00",
+  "total_tax": "1.58",
+  "total": "21.08",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.37",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Jan",
+    "last_name": "Nowak",
+    "company": "",
+    "address_1": "Testowa 14",
+    "address_2": "",
+    "city": "Zürich",
+    "state": "",
+    "postcode": "8001",
+    "country": "CH",
+    "email": "jan.nowak@example.com",
+    "phone": "+00 555 360735"
+  },
+  "shipping": {
+    "first_name": "Jan",
+    "last_name": "Nowak",
+    "company": "",
+    "address_1": "Teststraße 25",
+    "address_2": "",
+    "city": "Zürich",
+    "state": "",
+    "postcode": "8001",
+    "country": "CH",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Ceramic Mug",
+      "product_id": 101,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "MUG-CER-01",
+      "price": 12.5,
+      "subtotal": "12.50",
+      "subtotal_tax": "1.01",
+      "total": "12.50",
+      "total_tax": "1.01"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "7.00",
+      "total_tax": "0.57"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

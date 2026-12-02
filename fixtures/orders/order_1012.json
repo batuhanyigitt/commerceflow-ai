@@ -1,0 +1,68 @@
+{
+  "id": 1012,
+  "number": "1012",
+  "status": "completed",
+  "currency": "TRY",
+  "date_created_gmt": "2026-12-02T08:04:00",
+  "date_modified_gmt": "2026-12-02T08:09:00",
+  "discount_total": "0.00",
+  "shipping_total": "99.90",
+  "total_tax": "6419.78",
+  "total": "38518.68",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.12",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Jan",
+    "last_name": "Schmidt",
+    "company": "",
+    "address_1": "Testowa 32",
+    "address_2": "",
+    "city": "İzmir",
+    "state": "",
+    "postcode": "35000",
+    "country": "TR",
+    "email": "jan.schmidt@example.com",
+    "phone": "+00 555 271339"
+  },
+  "shipping": {
+    "first_name": "Jan",
+    "last_name": "Schmidt",
+    "company": "",
+    "address_1": "Teststraße 60",
+    "address_2": "",
+    "city": "İzmir",
+    "state": "",
+    "postcode": "35000",
+    "country": "TR",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Oak Dining Table",
+      "product_id": 105,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "TBL-OAK-180",
+      "price": 31999.0,
+      "subtotal": "31999.00",
+      "subtotal_tax": "6399.80",
+      "total": "31999.00",
+      "total_tax": "6399.80"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "99.90",
+      "total_tax": "19.98"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

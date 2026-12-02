@@ -1,0 +1,68 @@
+{
+  "id": 1030,
+  "number": "1030",
+  "status": "processing",
+  "currency": "EUR",
+  "date_created_gmt": "2026-12-01T09:50:00",
+  "date_modified_gmt": "2026-12-01T09:55:00",
+  "discount_total": "0.00",
+  "shipping_total": "4.90",
+  "total_tax": "28.01",
+  "total": "175.41",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.30",
+  "customer_note": "Office supplies for our team.",
+  "billing": {
+    "first_name": "Can",
+    "last_name": "Fischer",
+    "company": "",
+    "address_1": "Testowa 16",
+    "address_2": "",
+    "city": "Hamburg",
+    "state": "",
+    "postcode": "20095",
+    "country": "DE",
+    "email": "can.fischer@example.com",
+    "phone": "+00 555 359947"
+  },
+  "shipping": {
+    "first_name": "Can",
+    "last_name": "Fischer",
+    "company": "",
+    "address_1": "Teststraße 29",
+    "address_2": "",
+    "city": "München",
+    "state": "",
+    "postcode": "80331",
+    "country": "DE",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Green Tea 100g",
+      "product_id": 102,
+      "variation_id": 0,
+      "quantity": 15,
+      "sku": "TEA-GRN-100",
+      "price": 9.5,
+      "subtotal": "142.50",
+      "subtotal_tax": "27.08",
+      "total": "142.50",
+      "total_tax": "27.08"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "4.90",
+      "total_tax": "0.93"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

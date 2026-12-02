@@ -1,0 +1,81 @@
+{
+  "id": 1001,
+  "number": "1001",
+  "status": "processing",
+  "currency": "PLN",
+  "date_created_gmt": "2026-12-02T01:17:00",
+  "date_modified_gmt": "2026-12-02T01:22:00",
+  "discount_total": "0.00",
+  "shipping_total": "15.00",
+  "total_tax": "34.96",
+  "total": "186.96",
+  "customer_id": 0,
+  "payment_method": "stripe",
+  "payment_method_title": "Credit card (Stripe)",
+  "customer_ip_address": "203.0.113.1",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Jan",
+    "last_name": "Nowak",
+    "company": "",
+    "address_1": "Testowa 32",
+    "address_2": "",
+    "city": "Kraków",
+    "state": "",
+    "postcode": "30-001",
+    "country": "PL",
+    "email": "jan.nowak@example.com",
+    "phone": "+00 555 334053"
+  },
+  "shipping": {
+    "first_name": "Jan",
+    "last_name": "Nowak",
+    "company": "",
+    "address_1": "Teststraße 18",
+    "address_2": "",
+    "city": "Warszawa",
+    "state": "",
+    "postcode": "00-001",
+    "country": "PL",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Ceramic Mug",
+      "product_id": 101,
+      "variation_id": 0,
+      "quantity": 2,
+      "sku": "MUG-CER-01",
+      "price": 49.0,
+      "subtotal": "98.00",
+      "subtotal_tax": "22.54",
+      "total": "98.00",
+      "total_tax": "22.54"
+    },
+    {
+      "id": 2,
+      "name": "Green Tea 100g",
+      "product_id": 102,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "TEA-GRN-100",
+      "price": 39.0,
+      "subtotal": "39.00",
+      "subtotal_tax": "8.97",
+      "total": "39.00",
+      "total_tax": "8.97"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "15.00",
+      "total_tax": "3.45"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}

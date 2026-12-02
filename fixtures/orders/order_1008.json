@@ -1,0 +1,68 @@
+{
+  "id": 1008,
+  "number": "1008",
+  "status": "on-hold",
+  "currency": "EUR",
+  "date_created_gmt": "2026-12-02T05:36:00",
+  "date_modified_gmt": "2026-12-02T05:41:00",
+  "discount_total": "0.00",
+  "shipping_total": "4.90",
+  "total_tax": "21.64",
+  "total": "135.54",
+  "customer_id": 0,
+  "payment_method": "bacs",
+  "payment_method_title": "Direct bank transfer",
+  "customer_ip_address": "203.0.113.8",
+  "customer_note": "",
+  "billing": {
+    "first_name": "Zofia",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Testowa 81",
+    "address_2": "",
+    "city": "Hamburg",
+    "state": "",
+    "postcode": "20095",
+    "country": "DE",
+    "email": "zofia.kowalska@example.com",
+    "phone": "+00 555 748564"
+  },
+  "shipping": {
+    "first_name": "Zofia",
+    "last_name": "Kowalska",
+    "company": "",
+    "address_1": "Teststraße 47",
+    "address_2": "",
+    "city": "München",
+    "state": "",
+    "postcode": "80331",
+    "country": "DE",
+    "phone": ""
+  },
+  "line_items": [
+    {
+      "id": 1,
+      "name": "Brass Lamp",
+      "product_id": 106,
+      "variation_id": 0,
+      "quantity": 1,
+      "sku": "LMP-BRS-01",
+      "price": 109.0,
+      "subtotal": "109.00",
+      "subtotal_tax": "20.71",
+      "total": "109.00",
+      "total_tax": "20.71"
+    }
+  ],
+  "shipping_lines": [
+    {
+      "id": 1,
+      "method_id": "flat_rate",
+      "method_title": "Flat rate",
+      "total": "4.90",
+      "total_tax": "0.93"
+    }
+  ],
+  "fee_lines": [],
+  "meta_data": []
+}
