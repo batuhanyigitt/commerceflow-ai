@@ -30,6 +30,12 @@ class Settings(BaseModel):
     app_env: str = "dev"
     database_url: str = Field(default="", description="postgresql://user:pass@host:port/db")
 
+    # WooCommerce (read-only credentials for the app)
+    woo_base_url: str = ""
+    woo_auth_user: str = ""
+    woo_auth_password: str = ""
+    woo_timeout_s: float = 10.0
+
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
         source = dict(os.environ) if env is None else env

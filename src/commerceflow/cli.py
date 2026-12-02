@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import TYPE_CHECKING
 
 from commerceflow.config import Settings, load_dotenv
+
+if TYPE_CHECKING:
+    from commerceflow.integrations.woo_client import WooClient
 
 
 def cmd_migrate(settings: Settings, _args: argparse.Namespace) -> int:
@@ -17,12 +21,37 @@ def cmd_migrate(settings: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
+def woo_client(settings: Settings) -> WooClient:
+    from commerceflow.http import HttpxTransport
+    from commerceflow.integrations.woo_client import WooClient
+
+    settings.require("woo_base_url", "woo_auth_user", "woo_auth_password")
+    return WooClient(settings.woo_base_url, settings.woo_auth_user, settings.woo_auth_password,
+                     HttpxTransport(), timeout=settings.woo_timeout_s)
+
+
+def cmd_woo_orders(settings: Settings, args: argparse.Namespace) -> int:
+    """Smoke test for the read-only connection: print the first N orders."""
+    from commerceflow.domain.normalize import normalize_payload
+
+    for i, payload in enumerate(woo_client(settings).iter_orders()):
+        if i >= args.limit:
+            break
+        o = normalize_payload(payload)
+        route = f"{o.billing_country}->{o.shipping_country}"
+        print(f"#{o.external_id:<6} {o.status:<12} {o.total:>10} {o.currency}  {route}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
     parser = argparse.ArgumentParser(prog="commerceflow")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate", help="apply pending SQL migrations").set_defaults(func=cmd_migrate)
+    p = sub.add_parser("woo-orders", help="list orders from the WooCommerce sandbox (read-only)")
+    p.add_argument("--limit", type=int, default=10)
+    p.set_defaults(func=cmd_woo_orders)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 

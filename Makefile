@@ -20,3 +20,9 @@ test:
 
 lint:
 	ruff check . && mypy src
+
+woo-up:  ## start the WooCommerce sandbox on http://localhost:8080
+	docker compose -f woo/docker-compose.woo.yml up -d
+
+woo-down:
+	docker compose -f woo/docker-compose.woo.yml down
