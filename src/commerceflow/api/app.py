@@ -17,7 +17,9 @@ from commerceflow.store.base import Store
 
 log = logging.getLogger("commerceflow.api")
 
-# 2xx tells WooCommerce "delivered, don't retry". 4xx/5xx counts as a failed delivery (it will retry).
+# WooCommerce counts 2xx (and 301/302) as delivered. Anything else is a failure: that event is never
+# resent, and after more than 5 consecutive failures the webhook is disabled. Keep 4xx for requests we must
+# refuse; events lost to an outage are recovered by reconciling over the REST API.
 STATUS_CODES = {
     IngestStatus.ACCEPTED: 202,
     IngestStatus.DUPLICATE: 200,
