@@ -1,0 +1,43 @@
+"""Application settings, read from environment variables (and an optional .env file).
+
+We keep this dependency-free on purpose: a tiny .env reader + a pydantic model.
+Missing required settings fail fast at startup instead of failing later inside a request.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+
+def load_dotenv(path: str | Path = ".env") -> None:
+    """Load KEY=VALUE lines into os.environ without overriding existing variables."""
+    p = Path(path)
+    if not p.exists():
+        return
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip().strip('"').strip("'")
+        os.environ.setdefault(key.strip(), value)
+
+
+class Settings(BaseModel):
+    app_env: str = "dev"
+    database_url: str = Field(default="", description="postgresql://user:pass@host:port/db")
+
+    @classmethod
+    def from_env(cls, env: dict[str, str] | None = None) -> Settings:
+        source = dict(os.environ) if env is None else env
+        data = {name: source[name.upper()] for name in cls.model_fields if name.upper() in source}
+        return cls.model_validate(data)
+
+    def require(self, *names: str) -> None:
+        """Fail fast when a feature needs settings that are empty."""
+        missing = [n.upper() for n in names if not getattr(self, n)]
+        if missing:
+            raise RuntimeError(f"missing required settings: {', '.join(missing)}")

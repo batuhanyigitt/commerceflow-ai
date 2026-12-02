@@ -1,5 +1,7 @@
 # CommerceFlow AI
 
+![ci](https://github.com/batuhanyigitt/commerceflow-ai/actions/workflows/ci.yml/badge.svg)
+
 Reliable, reviewable AI for e-commerce operations: WooCommerce order events → rules → AI risk review →
 human decision → audit trail.
 
