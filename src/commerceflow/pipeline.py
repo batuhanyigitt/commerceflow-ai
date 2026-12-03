@@ -11,6 +11,7 @@ from enum import StrEnum
 
 from commerceflow.domain.models import NormalizedOrder
 from commerceflow.domain.normalize import InvalidOrderPayload, normalize_payload
+from commerceflow.domain.rules import RuleConfig, RuleResult, evaluate
 from commerceflow.security.webhook import verify
 from commerceflow.store.base import EventRecord, Store
 
@@ -39,13 +40,35 @@ class IngestResult:
 def compute_event_id(topic: str, order: NormalizedOrder) -> str:
     """Identity of an event = topic + order + fingerprint of the order state.
 
-    The same state delivered twice (retry, double click, replay) -> same id -> stored once.
+    The same state delivered twice (duplicate delivery, replay) -> same id -> stored once.
     Any meaningful change (status, totals, modified time, ...) -> a new id.
     """
     canonical = json.dumps(order.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     key = f"woocommerce|{topic}|{order.external_id}|{fingerprint}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
+
+
+@dataclass(frozen=True)
+class ProcessResult:
+    rules: RuleResult
+    review_id: int | None
+
+
+def process_order(store: Store, external_id: int, config: RuleConfig | None = None) -> ProcessResult:
+    """Evaluate the rules on the STORED order (the latest state we accepted); open or refresh a review."""
+    stored = store.get_order(external_id)
+    if stored is None:
+        raise LookupError(f"order {external_id} not found")
+    order = NormalizedOrder.model_validate(stored.data)
+    result = evaluate(order, config)
+    store.save_rule_result(external_id, result)
+    review_id = None
+    if result.needs_review:
+        review_id, created = store.open_review(external_id, [f.to_dict() for f in result.flags])
+        log.info("order %s -> review %s (%s) flags=%s", external_id, review_id,
+                 "new" if created else "updated", result.codes)
+    return ProcessResult(rules=result, review_id=review_id)
 
 
 def ingest_woocommerce_webhook(store: Store, secret: str, body: bytes, headers: Mapping[str, str]) -> IngestResult:
@@ -84,4 +107,13 @@ def ingest_woocommerce_webhook(store: Store, secret: str, body: bytes, headers: 
         return IngestResult(IngestStatus.DUPLICATE, event.event_id, order.external_id)
     if not outcome.order_applied:
         log.info("order %s: older state ignored (out-of-order delivery)", order.external_id)
+        return IngestResult(IngestStatus.ACCEPTED, event.event_id, order.external_id)
+
+    try:
+        process_order(store, order.external_id)  # day 9: inline; day 10 moves this to a background worker
+    except Exception:
+        # The event is already stored safely. Answering 500 would not make WooCommerce resend it (it never
+        # does); it would only count towards disabling the webhook. Log it and re-run later:
+        #   python -m commerceflow.cli process-orders
+        log.exception("rules failed for order %s", order.external_id)
     return IngestResult(IngestStatus.ACCEPTED, event.event_id, order.external_id)

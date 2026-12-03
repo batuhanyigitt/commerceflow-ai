@@ -11,7 +11,7 @@
 WooCommerce order events → deterministic rules → AI risk review → human decision → audit trail.
 
 > 🚧 **Built in public** as part of a 90-day applied AI engineering plan.
-> **Today:** the ingestion foundation is built and tested. The AI layers are built on top of it next,
+> **Today:** ingestion and deterministic rules are built and tested. The AI layers are built on top of it next,
 > see the [roadmap](#roadmap).
 
 ---
@@ -41,10 +41,10 @@ flowchart TB
         IN["Webhook ingest<br/>verify · normalize · dedupe"]
         DB[("PostgreSQL<br/>events + orders")]
         CL["WooClient<br/>read-only REST, paginated"]
-    end
-    subgraph NEXT["Next: rules, AI and the human loop"]
-        direction LR
         RU["Deterministic rules<br/>reason codes"]
+    end
+    subgraph NEXT["Next: AI and the human loop"]
+        direction LR
         AI["AI risk review<br/>schema + evidence checks"]
         HQ["Human review<br/>approve / reject"]
         AU["Audit trail<br/>append-only"]
@@ -54,13 +54,13 @@ flowchart TB
     WC -- "least-privilege user" --> CL
     IN ==> DB
     CL -. "reconcile" .-> DB
-    DB -.-> RU
+    DB ==> RU
     RU -.-> AI -.-> HQ -.-> AU
 
     classDef done fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef planned fill:#f1f5f9,stroke:#94a3b8,stroke-dasharray:5 3,color:#475569
-    class WC,IN,DB,CL done
-    class RU,AI,HQ,AU planned
+    class WC,IN,DB,CL,RU done
+    class AI,HQ,AU planned
     style NOW fill:#f0fdf4,stroke:#86efac
     style NEXT fill:#f8fafc,stroke:#cbd5e1
 ```
@@ -129,6 +129,8 @@ refused, and events missed during an outage will be recovered by a reconcile job
 | Money rounding | `Decimal` in Python, `NUMERIC(14,2)` in PostgreSQL, never float | `test_order_round_trip` |
 | Over-privileged access | The app reads WooCommerce through a custom read-only role. Write credentials exist only for the seed script. | write attempt → 403 |
 | Tests wiping real data | DB tests run only against a database whose name ends in `_test` | fixture guard |
+| Unknown status or currency | Fail closed: route the order to a human instead of guessing | `tests/test_rules.py` |
+| Duplicate reviews | Partial unique index: at most one *pending* review per order; changed flags reset a stale AI result | `tests/test_review_queue.py`, `tests/db/` |
 | Lost events | Reconcile from the REST API (`modified_after`) | planned |
 
 ## Data model
@@ -151,6 +153,14 @@ erDiagram
         text delivery_id "WooCommerce attempt id"
         jsonb payload "raw webhook body"
         timestamptz received_at
+    }
+    ORDERS ||--o{ REVIEWS : "review queue"
+    REVIEWS {
+        bigint id PK
+        text status "pending / approved / rejected"
+        jsonb flags "reason codes at the time"
+        text ai_status "not_requested / pending / done / failed"
+        jsonb ai_result "structured AI review (day 14)"
     }
 ```
 
@@ -222,7 +232,7 @@ The sandbox is for local use only (`WP_ENVIRONMENT_TYPE=local`, plain HTTP). Nev
 
 | Layer | What it checks | Command |
 |---|---|---|
-| Unit | signatures, normalization, ingest rules, concurrency with an in-memory store | `make test` (no Docker needed) |
+| Unit | signatures, normalization, the rules against 40 hand-written labels, review queue, concurrency | `make test` (no Docker needed) |
 | API | HTTP status codes, fail-fast startup, readiness | `make test` |
 | Database | the same guarantees enforced by real PostgreSQL, 10 parallel connections | `make test-db` |
 | CI | all of the above on every push, against a PostgreSQL service | GitHub Actions |
@@ -254,7 +264,7 @@ Each finished day is a git tag, so you can browse the code exactly as it was on 
 - [x] **Day 6**: project skeleton, config, migrations, Docker, CI · [`gun-06`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-06)
 - [x] **Day 7**: WooCommerce sandbox, least-privilege read-only client, normalization · [`gun-07`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-07)
 - [x] **Day 8**: signed webhooks, idempotent ingest, out-of-order protection · [`gun-08`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-08)
-- [ ] Deterministic rules with reason codes + review queue
+- [x] **Day 9**: deterministic rules with reason codes + review queue · [`gun-09`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-09)
 - [ ] PostgreSQL job queue (`SKIP LOCKED`), retries with jitter, dead-letter, reconcile
 - [ ] Provider-agnostic LLM layer with PII redaction and usage metering
 - [ ] Structured AI risk review with JSON schema and evidence validation

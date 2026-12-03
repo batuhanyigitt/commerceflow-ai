@@ -15,7 +15,8 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from commerceflow.domain.models import NormalizedOrder
-from commerceflow.store.base import EventRecord, IngestOutcome, StoredOrder
+from commerceflow.domain.rules import RuleResult
+from commerceflow.store.base import EventRecord, IngestOutcome, ReviewRecord, StoredOrder
 
 INSERT_EVENT = """
 INSERT INTO events (event_id, topic, external_order_id, delivery_id, payload)
@@ -45,8 +46,36 @@ RETURNING id
 """
 
 SELECT_ORDER = """
-SELECT external_id, status, currency, total::text AS total, modified_at, data
+SELECT external_id, status, currency, total::text AS total, modified_at, data, route, flags, needs_review
 FROM orders WHERE external_id = %(external_id)s
+"""
+
+SAVE_RULE_RESULT = """
+UPDATE orders SET route = %(route)s, flags = %(flags)s, needs_review = %(needs_review)s, updated_at = now()
+WHERE external_id = %(external_id)s
+"""
+
+# Relies on the partial unique index "one pending review per order".
+# Same flags -> keep everything. Different flags -> the facts changed, so any AI suggestion is stale.
+OPEN_REVIEW = """
+INSERT INTO reviews (order_external_id, flags)
+VALUES (%(external_id)s, %(flags)s)
+ON CONFLICT (order_external_id) WHERE status = 'pending' DO UPDATE SET
+    ai_status  = CASE WHEN reviews.flags = EXCLUDED.flags THEN reviews.ai_status ELSE 'not_requested' END,
+    ai_result  = CASE WHEN reviews.flags = EXCLUDED.flags THEN reviews.ai_result ELSE NULL END,
+    ai_error   = CASE WHEN reviews.flags = EXCLUDED.flags THEN reviews.ai_error ELSE NULL END,
+    flags      = EXCLUDED.flags,
+    updated_at = now()
+RETURNING id, (xmax = 0) AS created
+"""
+
+REVIEW_COLUMNS = """id, order_external_id, status, flags, ai_status, ai_result, ai_error,
+                    decided_by, decision_reason, decided_at, created_at"""
+SELECT_REVIEW = f"SELECT {REVIEW_COLUMNS} FROM reviews WHERE id = %(id)s"
+LIST_REVIEWS = f"""
+SELECT {REVIEW_COLUMNS} FROM reviews
+WHERE (%(status)s::text IS NULL OR status = %(status)s)
+ORDER BY id LIMIT %(limit)s
 """
 
 
@@ -111,9 +140,42 @@ class PostgresStore:
             total=row["total"],
             modified_at=row["modified_at"],
             data=row["data"],
+            extra={"route": row["route"], "flags": row["flags"], "needs_review": row["needs_review"]},
         )
 
     def count_events(self) -> int:
         with self.pool.connection() as conn:
             row = conn.execute("SELECT count(*) AS n FROM events").fetchone()
         return int(row["n"]) if row else 0
+
+    def list_order_ids(self) -> list[int]:
+        with self.pool.connection() as conn:
+            rows = conn.execute("SELECT external_id FROM orders ORDER BY external_id").fetchall()
+        return [int(r["external_id"]) for r in rows]
+
+    # --- day 9: rules + review queue -------------------------------------------------------
+    def save_rule_result(self, external_id: int, result: RuleResult) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(SAVE_RULE_RESULT, {
+                "external_id": external_id,
+                "route": result.route.value,
+                "flags": Jsonb([f.to_dict() for f in result.flags]),
+                "needs_review": result.needs_review,
+            })
+
+    def open_review(self, external_id: int, flags: list[dict[str, Any]]) -> tuple[int, bool]:
+        with self.pool.connection() as conn:
+            row = conn.execute(OPEN_REVIEW, {"external_id": external_id, "flags": Jsonb(flags)}).fetchone()
+        if row is None:  # cannot happen: INSERT ... ON CONFLICT DO UPDATE always returns a row
+            raise RuntimeError(f"open_review returned nothing for order {external_id}")
+        return int(row["id"]), bool(row["created"])
+
+    def get_review(self, review_id: int) -> ReviewRecord | None:
+        with self.pool.connection() as conn:
+            row = conn.execute(SELECT_REVIEW, {"id": review_id}).fetchone()
+        return ReviewRecord(**row) if row else None
+
+    def list_reviews(self, status: str | None = None, limit: int = 100) -> list[ReviewRecord]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(LIST_REVIEWS, {"status": status, "limit": limit}).fetchall()
+        return [ReviewRecord(**r) for r in rows]

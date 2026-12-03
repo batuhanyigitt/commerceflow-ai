@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from commerceflow.config import Settings, load_dotenv
@@ -43,6 +44,29 @@ def cmd_woo_orders(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_process_orders(settings: Settings, _args: argparse.Namespace) -> int:
+    """Run the rules again on every stored order (backfill after adding or changing a rule)."""
+    from commerceflow.pipeline import process_order
+    from commerceflow.store.postgres import PostgresStore
+
+    settings.require("database_url")
+    store = PostgresStore(settings.database_url, max_size=2)
+    try:
+        routes: Counter[str] = Counter()
+        flagged = 0
+        ids = store.list_order_ids()
+        for external_id in ids:
+            result = process_order(store, external_id)
+            routes[result.rules.route.value] += 1
+            if result.review_id is not None:
+                flagged += 1
+        print(f"processed {len(ids)} orders: " + ", ".join(f"{r}={n}" for r, n in sorted(routes.items())))
+        print(f"need review: {flagged}, open reviews: {len(store.list_reviews('pending', limit=10_000))}")
+    finally:
+        store.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
@@ -52,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("woo-orders", help="list orders from the WooCommerce sandbox (read-only)")
     p.add_argument("--limit", type=int, default=10)
     p.set_defaults(func=cmd_woo_orders)
+    sub.add_parser("process-orders", help="re-run the rules on every stored order").set_defaults(
+        func=cmd_process_orders)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 
