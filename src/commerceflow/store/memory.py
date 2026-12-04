@@ -4,32 +4,52 @@ from __future__ import annotations
 
 import itertools
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from commerceflow.domain.models import NormalizedOrder
 from commerceflow.domain.rules import RuleResult
-from commerceflow.store.base import EventRecord, IngestOutcome, ReviewRecord, StoredOrder
+from commerceflow.store.base import (
+    EventRecord,
+    ExecutionRecord,
+    IngestOutcome,
+    Job,
+    NewJob,
+    ReviewRecord,
+    StoredOrder,
+)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 class InMemoryStore:
     def __init__(self) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # re-entrant: ingest_order_event calls enqueue_job while holding it
         self.events: dict[str, EventRecord] = {}
         self.orders: dict[int, StoredOrder] = {}
         self.reviews: dict[int, ReviewRecord] = {}
+        self.jobs: dict[int, Job] = {}
+        self.executions: list[ExecutionRecord] = []
+        self._dedupe: dict[str, int] = {}
         self._review_ids = itertools.count(1)
+        self._job_ids = itertools.count(1)
+        self._execution_ids = itertools.count(1)
 
     def ping(self) -> bool:
         return True
 
-    def ingest_order_event(self, event: EventRecord, order: NormalizedOrder) -> IngestOutcome:
+    # --- events + orders --------------------------------------------------------------------
+    def ingest_order_event(self, event: EventRecord, order: NormalizedOrder,
+                           job: NewJob | None = None) -> IngestOutcome:
         with self._lock:  # the "transaction"
             if event.event_id in self.events:
                 return IngestOutcome(inserted=False, order_applied=False)
             self.events[event.event_id] = event
             applied = self._upsert_order(order)
-            return IngestOutcome(inserted=True, order_applied=applied)
+            job_id = self.enqueue_job(job) if (applied and job is not None) else None
+            return IngestOutcome(inserted=True, order_applied=applied, job_id=job_id)
 
     def _upsert_order(self, order: NormalizedOrder) -> bool:
         current = self.orders.get(order.external_id)
@@ -52,7 +72,7 @@ class InMemoryStore:
     def list_order_ids(self) -> list[int]:
         return sorted(self.orders)
 
-    # --- day 9 ---------------------------------------------------------------------------
+    # --- rules + review queue ---------------------------------------------------------------
     def save_rule_result(self, external_id: int, result: RuleResult) -> None:
         with self._lock:
             order = self.orders[external_id]
@@ -69,7 +89,7 @@ class InMemoryStore:
                     return review.id, False
             review_id = next(self._review_ids)
             self.reviews[review_id] = ReviewRecord(id=review_id, order_external_id=external_id, status="pending",
-                                                   flags=flags, created_at=datetime.now(UTC))
+                                                   flags=flags, created_at=_now())
             return review_id, True
 
     def get_review(self, review_id: int) -> ReviewRecord | None:
@@ -78,3 +98,73 @@ class InMemoryStore:
     def list_reviews(self, status: str | None = None, limit: int = 100) -> list[ReviewRecord]:
         items = [r for r in self.reviews.values() if status is None or r.status == status]
         return sorted(items, key=lambda r: r.id)[:limit]
+
+    # --- jobs ---------------------------------------------------------------------------------
+    def enqueue_job(self, job: NewJob, run_after: datetime | None = None) -> int | None:
+        with self._lock:
+            if job.dedupe_key and job.dedupe_key in self._dedupe:
+                return None
+            job_id = next(self._job_ids)
+            self.jobs[job_id] = Job(id=job_id, kind=job.kind, payload=dict(job.payload), status="queued",
+                                    attempts=0, max_attempts=job.max_attempts, run_after=run_after or _now(),
+                                    created_at=_now())
+            if job.dedupe_key:
+                self._dedupe[job.dedupe_key] = job_id
+            return job_id
+
+    def claim_job(self, worker_id: str, now: datetime) -> Job | None:
+        with self._lock:
+            due = [j for j in self.jobs.values() if j.status == "queued" and j.run_after <= now]
+            if not due:
+                return None
+            job = min(due, key=lambda j: (j.run_after, j.id))
+            job.status, job.attempts = "running", job.attempts + 1
+            job.locked_by, job.locked_at = worker_id, now
+            return Job(**vars(job))  # a copy, like a row read from the database
+
+    def _finish(self, job_id: int, status: str, outcome: str, duration_ms: int, error: str | None,
+                run_after: datetime | None = None) -> None:
+        job = self.jobs[job_id]
+        job.status, job.locked_by, job.locked_at = status, None, None
+        if error is not None:
+            job.last_error = error
+        if run_after is not None:
+            job.run_after = run_after
+        self.executions.append(ExecutionRecord(id=next(self._execution_ids), job_id=job_id, attempt=job.attempts,
+                                               outcome=outcome, duration_ms=duration_ms, error=error,
+                                               finished_at=_now()))
+
+    def complete_job(self, job_id: int, duration_ms: int) -> None:
+        with self._lock:
+            self._finish(job_id, "done", "succeeded", duration_ms, None)
+
+    def retry_job(self, job_id: int, run_after: datetime, error: str, duration_ms: int) -> None:
+        with self._lock:
+            self._finish(job_id, "queued", "retry", duration_ms, error, run_after)
+
+    def kill_job(self, job_id: int, error: str, duration_ms: int) -> None:
+        with self._lock:
+            self._finish(job_id, "dead", "dead", duration_ms, error)
+
+    def requeue_stale_jobs(self, now: datetime, lock_timeout: timedelta) -> int:
+        with self._lock:
+            count = 0
+            for job in self.jobs.values():
+                if job.status == "running" and job.locked_at is not None and job.locked_at < now - lock_timeout:
+                    job.status = "dead" if job.attempts >= job.max_attempts else "queued"
+                    job.locked_by, job.locked_at = None, None
+                    job.last_error = "lock expired (worker crashed or hung)"
+                    count += 1
+            return count
+
+    def get_job(self, job_id: int) -> Job | None:
+        job = self.jobs.get(job_id)
+        return Job(**vars(job)) if job else None
+
+    def list_jobs(self, status: str | None = None, limit: int = 100) -> list[Job]:
+        items = [Job(**vars(j)) for j in self.jobs.values() if status is None or j.status == status]
+        return sorted(items, key=lambda j: j.id, reverse=True)[:limit]
+
+    def list_executions(self, job_id: int | None = None, limit: int = 100) -> list[ExecutionRecord]:
+        items = [e for e in self.executions if job_id is None or e.job_id == job_id]
+        return sorted(items, key=lambda e: e.id, reverse=True)[:limit]

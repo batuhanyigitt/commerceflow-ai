@@ -43,7 +43,7 @@ def store():
         pytest.fail(f"refusing to TRUNCATE {dbname!r}: TEST_DATABASE_URL must point to a *_test database")
     apply(TEST_DATABASE_URL)
     with s.pool.connection() as conn:
-        conn.execute("TRUNCATE events, orders, reviews RESTART IDENTITY CASCADE")
+        conn.execute("TRUNCATE events, orders, reviews, jobs, executions RESTART IDENTITY CASCADE")
     yield s
     s.close()
 

@@ -67,6 +67,54 @@ def cmd_process_orders(settings: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_worker(settings: Settings, _args: argparse.Namespace) -> int:
+    """Run the job worker until Ctrl+C (SIGINT) or SIGTERM."""
+    import logging
+    import signal
+    import threading
+
+    from commerceflow.jobs.worker import Worker
+    from commerceflow.pipeline import build_handlers
+    from commerceflow.store.postgres import PostgresStore
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    settings.require("database_url")
+    store = PostgresStore(settings.database_url, max_size=2)
+    stop = threading.Event()
+    signal.signal(signal.SIGINT, lambda *_: stop.set())   # finish the current job, then exit
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())  # what `docker stop` sends
+    try:
+        Worker(store, build_handlers(store)).run_forever(stop)
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_reconcile(settings: Settings, args: argparse.Namespace) -> int:
+    """Pull orders modified since --since from the REST API and ingest them: catches missed webhooks."""
+    from datetime import UTC, datetime
+
+    from commerceflow.pipeline import ingest_order_payload
+    from commerceflow.store.postgres import PostgresStore
+
+    since = datetime.fromisoformat(args.since)
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
+    settings.require("database_url")
+    client = woo_client(settings)
+    store = PostgresStore(settings.database_url, max_size=2)
+    counts: Counter[str] = Counter()
+    try:
+        for payload in client.iter_orders(modified_after=since):
+            # Same topic as the webhook, so a state the webhook already delivered is a duplicate.
+            result = ingest_order_payload(store, "order.updated", payload, delivery_id="reconcile")
+            counts[result.status.value] += 1
+    finally:
+        store.close()
+    print("reconcile:", ", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "no orders modified")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
@@ -78,6 +126,10 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_woo_orders)
     sub.add_parser("process-orders", help="re-run the rules on every stored order").set_defaults(
         func=cmd_process_orders)
+    sub.add_parser("worker", help="run the job worker until Ctrl+C").set_defaults(func=cmd_worker)
+    p = sub.add_parser("reconcile", help="ingest orders modified since a UTC time (missed webhooks)")
+    p.add_argument("--since", required=True, help="UTC, e.g. 2026-12-01T00:00:00")
+    p.set_defaults(func=cmd_reconcile)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 

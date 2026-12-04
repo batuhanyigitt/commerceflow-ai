@@ -7,6 +7,7 @@ two concurrent requests with the same event can both reach the INSERT; only one 
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from psycopg import Connection
@@ -16,7 +17,15 @@ from psycopg_pool import ConnectionPool
 
 from commerceflow.domain.models import NormalizedOrder
 from commerceflow.domain.rules import RuleResult
-from commerceflow.store.base import EventRecord, IngestOutcome, ReviewRecord, StoredOrder
+from commerceflow.store.base import (
+    EventRecord,
+    ExecutionRecord,
+    IngestOutcome,
+    Job,
+    NewJob,
+    ReviewRecord,
+    StoredOrder,
+)
 
 INSERT_EVENT = """
 INSERT INTO events (event_id, topic, external_order_id, delivery_id, payload)
@@ -78,6 +87,70 @@ WHERE (%(status)s::text IS NULL OR status = %(status)s)
 ORDER BY id LIMIT %(limit)s
 """
 
+# --- jobs --------------------------------------------------------------------------------------
+
+INSERT_JOB = """
+INSERT INTO jobs (kind, payload, dedupe_key, max_attempts, run_after)
+VALUES (%(kind)s, %(payload)s, %(dedupe_key)s, %(max_attempts)s, COALESCE(%(run_after)s, now()))
+ON CONFLICT (dedupe_key) DO NOTHING
+RETURNING id
+"""
+
+# SKIP LOCKED: if another worker is holding a row, don't wait for it, take the next one.
+# Many workers can poll the same table without blocking each other or taking the same job.
+CLAIM_JOB = """
+WITH next_job AS (
+    SELECT id FROM jobs
+    WHERE status = 'queued' AND run_after <= %(now)s
+    ORDER BY run_after, id
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE jobs AS j
+SET status = 'running', attempts = j.attempts + 1, locked_by = %(worker)s, locked_at = %(now)s,
+    updated_at = %(now)s
+FROM next_job
+WHERE j.id = next_job.id
+RETURNING j.id, j.kind, j.payload, j.status, j.attempts, j.max_attempts, j.run_after, j.last_error,
+          j.locked_by, j.locked_at, j.created_at
+"""
+
+FINISH_JOB = """
+UPDATE jobs SET status = %(status)s, locked_by = NULL, locked_at = NULL,
+    last_error = COALESCE(%(error)s, last_error),
+    run_after = COALESCE(%(run_after)s, run_after),
+    updated_at = now()
+WHERE id = %(id)s
+RETURNING attempts
+"""
+
+INSERT_EXECUTION = """
+INSERT INTO executions (job_id, attempt, outcome, duration_ms, error)
+VALUES (%(job_id)s, %(attempt)s, %(outcome)s, %(duration_ms)s, %(error)s)
+"""
+
+REQUEUE_STALE = """
+UPDATE jobs
+SET status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
+    locked_by = NULL, locked_at = NULL,
+    last_error = 'lock expired (worker crashed or hung)', updated_at = now()
+WHERE status = 'running' AND locked_at < %(cutoff)s
+RETURNING id
+"""
+
+JOB_COLUMNS = ("id, kind, payload, status, attempts, max_attempts, run_after, last_error, "
+               "locked_by, locked_at, created_at")
+SELECT_JOB = f"SELECT {JOB_COLUMNS} FROM jobs WHERE id = %(id)s"
+LIST_JOBS = f"""
+SELECT {JOB_COLUMNS} FROM jobs WHERE (%(status)s::text IS NULL OR status = %(status)s)
+ORDER BY id DESC LIMIT %(limit)s
+"""
+LIST_EXECUTIONS = """
+SELECT id, job_id, attempt, outcome, duration_ms, error, finished_at FROM executions
+WHERE (%(job_id)s::bigint IS NULL OR job_id = %(job_id)s)
+ORDER BY id DESC LIMIT %(limit)s
+"""
+
 
 class PostgresStore:
     def __init__(self, database_url: str, *, min_size: int = 1, max_size: int = 10) -> None:
@@ -99,8 +172,10 @@ class PostgresStore:
             conn.execute("SELECT 1")
         return True
 
-    def ingest_order_event(self, event: EventRecord, order: NormalizedOrder) -> IngestOutcome:
-        # One transaction: either the event AND the order change are saved, or neither is.
+    # --- events + orders --------------------------------------------------------------------
+    def ingest_order_event(self, event: EventRecord, order: NormalizedOrder,
+                           job: NewJob | None = None) -> IngestOutcome:
+        # One transaction: the event, the order change and the job are saved together, or none of them.
         with self.pool.connection() as conn, conn.transaction():
             inserted = conn.execute(INSERT_EVENT, {
                 "event_id": event.event_id,
@@ -111,8 +186,12 @@ class PostgresStore:
             }).fetchone()
             if inserted is None:  # ON CONFLICT DO NOTHING returned no row -> seen before
                 return IngestOutcome(inserted=False, order_applied=False)
-            applied = conn.execute(UPSERT_ORDER, self._order_params(order)).fetchone()
-            return IngestOutcome(inserted=True, order_applied=applied is not None)
+            applied = conn.execute(UPSERT_ORDER, self._order_params(order)).fetchone() is not None
+            job_id = None
+            if applied and job is not None:
+                row = conn.execute(INSERT_JOB, self._job_params(job, None)).fetchone()
+                job_id = int(row["id"]) if row else None
+            return IngestOutcome(inserted=True, order_applied=applied, job_id=job_id)
 
     @staticmethod
     def _order_params(order: NormalizedOrder) -> dict[str, Any]:
@@ -153,7 +232,7 @@ class PostgresStore:
             rows = conn.execute("SELECT external_id FROM orders ORDER BY external_id").fetchall()
         return [int(r["external_id"]) for r in rows]
 
-    # --- day 9: rules + review queue -------------------------------------------------------
+    # --- rules + review queue ---------------------------------------------------------------
     def save_rule_result(self, external_id: int, result: RuleResult) -> None:
         with self.pool.connection() as conn:
             conn.execute(SAVE_RULE_RESULT, {
@@ -179,3 +258,58 @@ class PostgresStore:
         with self.pool.connection() as conn:
             rows = conn.execute(LIST_REVIEWS, {"status": status, "limit": limit}).fetchall()
         return [ReviewRecord(**r) for r in rows]
+
+    # --- jobs ---------------------------------------------------------------------------------
+    @staticmethod
+    def _job_params(job: NewJob, run_after: datetime | None) -> dict[str, Any]:
+        return {"kind": job.kind, "payload": Jsonb(job.payload), "dedupe_key": job.dedupe_key,
+                "max_attempts": job.max_attempts, "run_after": run_after}
+
+    def enqueue_job(self, job: NewJob, run_after: datetime | None = None) -> int | None:
+        with self.pool.connection() as conn:
+            row = conn.execute(INSERT_JOB, self._job_params(job, run_after)).fetchone()
+        return int(row["id"]) if row else None
+
+    def claim_job(self, worker_id: str, now: datetime) -> Job | None:
+        with self.pool.connection() as conn:
+            row = conn.execute(CLAIM_JOB, {"now": now, "worker": worker_id}).fetchone()
+        return Job(**row) if row else None
+
+    def _finish(self, job_id: int, status: str, outcome: str, duration_ms: int, error: str | None,
+                run_after: datetime | None = None) -> None:
+        # The job's new state and its execution record are written together.
+        with self.pool.connection() as conn, conn.transaction():
+            row = conn.execute(FINISH_JOB, {"id": job_id, "status": status, "error": error,
+                                            "run_after": run_after}).fetchone()
+            attempt = int(row["attempts"]) if row else 0
+            conn.execute(INSERT_EXECUTION, {"job_id": job_id, "attempt": attempt, "outcome": outcome,
+                                            "duration_ms": duration_ms, "error": error})
+
+    def complete_job(self, job_id: int, duration_ms: int) -> None:
+        self._finish(job_id, "done", "succeeded", duration_ms, None)
+
+    def retry_job(self, job_id: int, run_after: datetime, error: str, duration_ms: int) -> None:
+        self._finish(job_id, "queued", "retry", duration_ms, error, run_after)
+
+    def kill_job(self, job_id: int, error: str, duration_ms: int) -> None:
+        self._finish(job_id, "dead", "dead", duration_ms, error)
+
+    def requeue_stale_jobs(self, now: datetime, lock_timeout: timedelta) -> int:
+        with self.pool.connection() as conn:
+            rows = conn.execute(REQUEUE_STALE, {"cutoff": now - lock_timeout}).fetchall()
+        return len(rows)
+
+    def get_job(self, job_id: int) -> Job | None:
+        with self.pool.connection() as conn:
+            row = conn.execute(SELECT_JOB, {"id": job_id}).fetchone()
+        return Job(**row) if row else None
+
+    def list_jobs(self, status: str | None = None, limit: int = 100) -> list[Job]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(LIST_JOBS, {"status": status, "limit": limit}).fetchall()
+        return [Job(**r) for r in rows]
+
+    def list_executions(self, job_id: int | None = None, limit: int = 100) -> list[ExecutionRecord]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(LIST_EXECUTIONS, {"job_id": job_id, "limit": limit}).fetchall()
+        return [ExecutionRecord(**r) for r in rows]

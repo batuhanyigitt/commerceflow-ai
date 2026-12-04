@@ -11,7 +11,7 @@
 WooCommerce order events → deterministic rules → AI risk review → human decision → audit trail.
 
 > 🚧 **Built in public** as part of a 90-day applied AI engineering plan.
-> **Today:** ingestion and deterministic rules are built and tested. The AI layers are built on top of it next,
+> **Today:** ingestion, rules and a background job queue are built and tested. The AI layers are built on top of it next,
 > see the [roadmap](#roadmap).
 
 ---
@@ -41,6 +41,7 @@ flowchart TB
         IN["Webhook ingest<br/>verify · normalize · dedupe"]
         DB[("PostgreSQL<br/>events + orders")]
         CL["WooClient<br/>read-only REST, paginated"]
+        JQ["Job queue + worker<br/>retries · dead-letter"]
         RU["Deterministic rules<br/>reason codes"]
     end
     subgraph NEXT["Next: AI and the human loop"]
@@ -53,13 +54,14 @@ flowchart TB
     WC == "signed webhook" ==> IN
     WC -- "least-privilege user" --> CL
     IN ==> DB
-    CL -. "reconcile" .-> DB
-    DB ==> RU
+    CL -- "reconcile" --> IN
+    DB ==> JQ
+    JQ ==> RU
     RU -.-> AI -.-> HQ -.-> AU
 
     classDef done fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef planned fill:#f1f5f9,stroke:#94a3b8,stroke-dasharray:5 3,color:#475569
-    class WC,IN,DB,CL,RU done
+    class WC,IN,DB,CL,JQ,RU done
     class AI,HQ,AU planned
     style NOW fill:#f0fdf4,stroke:#86efac
     style NEXT fill:#f8fafc,stroke:#cbd5e1
@@ -79,6 +81,7 @@ sequenceDiagram
     participant API as FastAPI
     participant P as Pipeline
     participant DB as PostgreSQL
+    participant W as Worker
 
     WC->>API: POST /webhooks/woocommerce<br/>raw JSON + X-WC-Webhook-Signature
     API->>P: ingest(body, headers) in a worker thread
@@ -95,11 +98,14 @@ sequenceDiagram
             API-->>WC: 200
         else new event
             DB-->>P: 1 row
-            P->>DB: UPSERT order unless the stored state is newer, COMMIT
+            P->>DB: UPSERT order unless the stored state is newer, INSERT job, COMMIT
             P-->>API: accepted
             API-->>WC: 202
         end
     end
+    W->>DB: claim the next due job (FOR UPDATE SKIP LOCKED)
+    W->>W: run the rules on the stored order
+    W->>DB: save the result, open or refresh the review, mark the job done
 ```
 
 | Result | HTTP | Meaning | WooCommerce counts it as |
@@ -131,7 +137,11 @@ refused, and events missed during an outage will be recovered by a reconcile job
 | Tests wiping real data | DB tests run only against a database whose name ends in `_test` | fixture guard |
 | Unknown status or currency | Fail closed: route the order to a human instead of guessing | `tests/test_rules.py` |
 | Duplicate reviews | Partial unique index: at most one *pending* review per order; changed flags reset a stale AI result | `tests/test_review_queue.py`, `tests/db/` |
-| Lost events | Reconcile from the REST API (`modified_after`) | planned |
+| Slow or failing processing | The webhook only stores the event and enqueues a job, in one transaction; a worker does the work | `tests/test_process_order.py` |
+| Workers competing for jobs | `FOR UPDATE SKIP LOCKED`: 10 workers, 30 jobs, each job taken once | `tests/db/test_job_queue_db.py` |
+| Temporary vs permanent failures | Bounded retries with full jitter; permanent errors go straight to the dead-letter state | `tests/test_retry.py`, `tests/test_worker.py` |
+| Worker crash | A stale lock returns the job to the queue; handlers are safe to run twice | `test_crashed_worker_job_is_requeued_not_lost` |
+| Lost events | WooCommerce never resends a failed delivery: `cli reconcile --since` pulls changed orders from the REST API, and states already seen count as duplicates | `cli reconcile` |
 
 ## Data model
 
@@ -161,6 +171,20 @@ erDiagram
         jsonb flags "reason codes at the time"
         text ai_status "not_requested / pending / done / failed"
         jsonb ai_result "structured AI review (day 14)"
+    }
+    JOBS ||--o{ EXECUTIONS : "one per attempt"
+    JOBS {
+        text kind "process_order, ..."
+        text status "queued / running / done / dead"
+        int attempts "bounded by max_attempts"
+        timestamptz run_after "backoff schedule"
+        text dedupe_key UK "one job per event"
+    }
+    EXECUTIONS {
+        int attempt
+        text outcome "succeeded / retry / dead"
+        int duration_ms
+        text error
     }
 ```
 
@@ -201,7 +225,14 @@ make up && make migrate       # PostgreSQL 16 in Docker + schema
 uvicorn commerceflow.api.app:app --reload --host 0.0.0.0 --port 8000
 ```
 
-In a second terminal:
+In a second terminal, start the worker that processes the queue:
+
+```bash
+source .venv/bin/activate
+make worker
+```
+
+In a third terminal:
 
 ```bash
 source .venv/bin/activate
@@ -234,7 +265,8 @@ The sandbox is for local use only (`WP_ENVIRONMENT_TYPE=local`, plain HTTP). Nev
 |---|---|---|
 | Unit | signatures, normalization, the rules against 40 hand-written labels, review queue, concurrency | `make test` (no Docker needed) |
 | API | HTTP status codes, fail-fast startup, readiness | `make test` |
-| Database | the same guarantees enforced by real PostgreSQL, 10 parallel connections | `make test-db` |
+| Jobs | retry policy, worker outcomes with a fake clock, crash recovery | `make test` |
+| Database | the same guarantees enforced by real PostgreSQL: 10 parallel connections, 10 competing workers | `make test-db` |
 | CI | all of the above on every push, against a PostgreSQL service | GitHub Actions |
 
 ## Project layout
@@ -246,6 +278,7 @@ src/commerceflow/
   security/webhook.py    HMAC sign / verify
   domain/                WooCommerce payload -> NormalizedOrder (Decimal money, UTC times, PII in one place)
   store/                 Store protocol: InMemoryStore (tests), PostgresStore (production)
+  jobs/                  retry policy (backoff + jitter) and the queue worker
   integrations/          read-only WooCommerce REST client (pagination, no redirects)
   db/migrate.py          numbered plain-SQL migrations
 migrations/              SQL schema
@@ -265,7 +298,7 @@ Each finished day is a git tag, so you can browse the code exactly as it was on 
 - [x] **Day 7**: WooCommerce sandbox, least-privilege read-only client, normalization · [`gun-07`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-07)
 - [x] **Day 8**: signed webhooks, idempotent ingest, out-of-order protection · [`gun-08`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-08)
 - [x] **Day 9**: deterministic rules with reason codes + review queue · [`gun-09`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-09)
-- [ ] PostgreSQL job queue (`SKIP LOCKED`), retries with jitter, dead-letter, reconcile
+- [x] **Day 10**: PostgreSQL job queue (`SKIP LOCKED`), retries with jitter, dead-letter, reconcile · [`gun-10`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-10)
 - [ ] Provider-agnostic LLM layer with PII redaction and usage metering
 - [ ] Structured AI risk review with JSON schema and evidence validation
 - [ ] Eval harness with a CI quality gate

@@ -1,4 +1,4 @@
-.PHONY: install up down migrate api test lint test-db
+.PHONY: install up down migrate api test lint test-db worker worker
 
 install:  ## create venv and install the package with dev tools
 	python3.12 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
@@ -30,3 +30,9 @@ woo-down:
 test-db:  ## DB tests on a separate *_test database (its tables get truncated)
 	docker compose exec -T db createdb -U commerceflow commerceflow_test 2>/dev/null || true
 	TEST_DATABASE_URL=postgresql://commerceflow:commerceflow@localhost:5432/commerceflow_test python -m pytest -m db -v
+
+worker:  ## process the job queue (Ctrl+C stops after the current job)
+	python -m commerceflow.cli worker
+
+worker:  ## process the job queue (Ctrl+C stops after the current job)
+	python -m commerceflow.cli worker

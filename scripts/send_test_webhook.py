@@ -7,6 +7,7 @@ Examples:
     python scripts/send_test_webhook.py --order 1001 --no-signature    # -> 401
     python scripts/send_test_webhook.py --order 1002 --concurrency 10  # 10 copies at once -> one 202, nine 200
     python scripts/send_test_webhook.py --all                          # every fixture once
+    python scripts/send_test_webhook.py --order 1027 --touch           # "just modified" -> a new event
 
 Standard library only: it plays the role of WooCommerce, so it must not reuse our own code.
 """
@@ -24,6 +25,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,6 +86,7 @@ def main() -> int:
     parser.add_argument("--tamper", action="store_true", help="change the body after signing")
     parser.add_argument("--no-signature", action="store_true", help="omit the signature header")
     parser.add_argument("--concurrency", type=int, default=1, help="identical copies sent at the same moment")
+    parser.add_argument("--touch", action="store_true", help="set date_modified to now: a new order state")
     args = parser.parse_args()
     secret = load_secret()
 
@@ -93,7 +96,10 @@ def main() -> int:
     for path in paths:
         if not path.exists():
             sys.exit(f"no such fixture: {path.relative_to(ROOT)}")
-        body = json.dumps(json.loads(path.read_text(encoding="utf-8"))).encode()
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if args.touch:  # as if someone just edited the order in wp-admin
+            payload["date_modified_gmt"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+        body = json.dumps(payload).encode()
         signature = base64.b64encode(hmac.new(secret.encode(), body, hashlib.sha256).digest()).decode()
         if args.tamper:
             body = body.replace(b'"status"', b'"status" ', 1)  # one extra space: same data, different bytes

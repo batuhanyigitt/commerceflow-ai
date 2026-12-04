@@ -1,4 +1,8 @@
-"""Orchestration: what happens to a webhook, step by step. No HTTP, no SQL here."""
+"""Orchestration: what happens to a webhook, step by step. No HTTP, no SQL here.
+
+Ingest (fast, inside the HTTP request): verify, normalize, store the event and enqueue a job, all in one
+transaction. Processing (slow, in the worker): the job handlers below.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +12,15 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from commerceflow.domain.models import NormalizedOrder
 from commerceflow.domain.normalize import InvalidOrderPayload, normalize_payload
 from commerceflow.domain.rules import RuleConfig, RuleResult, evaluate
+from commerceflow.jobs.retry import PermanentError
+from commerceflow.jobs.worker import Handler
 from commerceflow.security.webhook import verify
-from commerceflow.store.base import EventRecord, Store
+from commerceflow.store.base import EventRecord, NewJob, Store
 
 log = logging.getLogger("commerceflow.pipeline")
 
@@ -34,6 +41,7 @@ class IngestResult:
     status: IngestStatus
     event_id: str | None = None
     order_id: int | None = None
+    job_id: int | None = None
     detail: str = ""
 
 
@@ -49,26 +57,27 @@ def compute_event_id(topic: str, order: NormalizedOrder) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
 
 
-@dataclass(frozen=True)
-class ProcessResult:
-    rules: RuleResult
-    review_id: int | None
+def ingest_order_payload(store: Store, topic: str, payload: Any, delivery_id: str | None = None) -> IngestResult:
+    """Shared by webhooks (after the signature check) and reconciliation (pulled from the REST API)."""
+    try:
+        if not isinstance(payload, dict):
+            raise InvalidOrderPayload("payload is not a JSON object")
+        order = normalize_payload(payload)
+    except InvalidOrderPayload as exc:
+        return IngestResult(IngestStatus.INVALID_PAYLOAD, detail=str(exc)[:300])
 
-
-def process_order(store: Store, external_id: int, config: RuleConfig | None = None) -> ProcessResult:
-    """Evaluate the rules on the STORED order (the latest state we accepted); open or refresh a review."""
-    stored = store.get_order(external_id)
-    if stored is None:
-        raise LookupError(f"order {external_id} not found")
-    order = NormalizedOrder.model_validate(stored.data)
-    result = evaluate(order, config)
-    store.save_rule_result(external_id, result)
-    review_id = None
-    if result.needs_review:
-        review_id, created = store.open_review(external_id, [f.to_dict() for f in result.flags])
-        log.info("order %s -> review %s (%s) flags=%s", external_id, review_id,
-                 "new" if created else "updated", result.codes)
-    return ProcessResult(rules=result, review_id=review_id)
+    event_id = compute_event_id(topic, order)
+    event = EventRecord(event_id=event_id, topic=topic, external_order_id=order.external_id,
+                        delivery_id=delivery_id, payload=payload)
+    # The job is written in the SAME transaction as the event: never an event without its job.
+    job = NewJob("process_order", {"external_id": order.external_id, "event_id": event_id},
+                 dedupe_key=f"process_order:{event_id}")
+    outcome = store.ingest_order_event(event, order, job)
+    if not outcome.inserted:
+        return IngestResult(IngestStatus.DUPLICATE, event_id, order.external_id)
+    if not outcome.order_applied:
+        log.info("order %s: older state ignored (out-of-order delivery)", order.external_id)
+    return IngestResult(IngestStatus.ACCEPTED, event_id, order.external_id, outcome.job_id)
 
 
 def ingest_woocommerce_webhook(store: Store, secret: str, body: bytes, headers: Mapping[str, str]) -> IngestResult:
@@ -89,31 +98,45 @@ def ingest_woocommerce_webhook(store: Store, secret: str, body: bytes, headers: 
 
     try:
         payload = json.loads(body)
-        if not isinstance(payload, dict):
-            raise InvalidOrderPayload("payload is not a JSON object")
-        order = normalize_payload(payload)
-    except (ValueError, InvalidOrderPayload) as exc:  # JSONDecodeError is a ValueError
+    except ValueError as exc:  # JSONDecodeError is a ValueError
         return IngestResult(IngestStatus.INVALID_PAYLOAD, detail=str(exc)[:300])
+    return ingest_order_payload(store, topic, payload, h.get("x-wc-webhook-delivery-id"))
 
-    event = EventRecord(
-        event_id=compute_event_id(topic, order),
-        topic=topic,
-        external_order_id=order.external_id,
-        delivery_id=h.get("x-wc-webhook-delivery-id"),
-        payload=payload,
-    )
-    outcome = store.ingest_order_event(event, order)
-    if not outcome.inserted:
-        return IngestResult(IngestStatus.DUPLICATE, event.event_id, order.external_id)
-    if not outcome.order_applied:
-        log.info("order %s: older state ignored (out-of-order delivery)", order.external_id)
-        return IngestResult(IngestStatus.ACCEPTED, event.event_id, order.external_id)
 
-    try:
-        process_order(store, order.external_id)  # day 9: inline; day 10 moves this to a background worker
-    except Exception:
-        # The event is already stored safely. Answering 500 would not make WooCommerce resend it (it never
-        # does); it would only count towards disabling the webhook. Log it and re-run later:
-        #   python -m commerceflow.cli process-orders
-        log.exception("rules failed for order %s", order.external_id)
-    return IngestResult(IngestStatus.ACCEPTED, event.event_id, order.external_id)
+# --- job handlers (run by the worker) ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ProcessResult:
+    rules: RuleResult
+    review_id: int | None
+
+
+def process_order(store: Store, external_id: int, config: RuleConfig | None = None) -> ProcessResult:
+    """Evaluate the rules on the STORED order (the latest state we accepted); open or refresh a review.
+
+    Safe to run twice: the worker may run a job again after a crash.
+    """
+    stored = store.get_order(external_id)
+    if stored is None:
+        raise PermanentError(f"order {external_id} not found")
+    order = NormalizedOrder.model_validate(stored.data)
+    result = evaluate(order, config)
+    store.save_rule_result(external_id, result)
+    review_id = None
+    if result.needs_review:
+        review_id, created = store.open_review(external_id, [f.to_dict() for f in result.flags])
+        log.info("order %s -> review %s (%s) flags=%s", external_id, review_id,
+                 "new" if created else "updated", result.codes)
+    return ProcessResult(rules=result, review_id=review_id)
+
+
+def build_handlers(store: Store, rule_config: RuleConfig | None = None) -> dict[str, Handler]:
+    def handle_process_order(payload: dict[str, Any]) -> None:
+        try:
+            external_id = int(payload["external_id"])
+        except (KeyError, TypeError, ValueError) as exc:  # a malformed job will be malformed every time
+            raise PermanentError(f"bad job payload: {exc!r}") from exc
+        process_order(store, external_id, rule_config)
+
+    return {"process_order": handle_process_order}

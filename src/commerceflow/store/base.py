@@ -10,7 +10,7 @@ Everything the pipeline needs is a method here, so business logic never contains
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 from commerceflow.domain.models import NormalizedOrder
@@ -30,6 +30,7 @@ class EventRecord:
 class IngestOutcome:
     inserted: bool        # False -> we have seen this exact event before
     order_applied: bool   # False -> stored order is newer (out-of-order delivery)
+    job_id: int | None = None  # the job enqueued with the event, if any
 
 
 @dataclass
@@ -58,11 +59,48 @@ class ReviewRecord:
     created_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class NewJob:
+    kind: str
+    payload: dict[str, Any]
+    dedupe_key: str | None = None
+    max_attempts: int = 5
+
+
+@dataclass
+class Job:
+    id: int
+    kind: str
+    payload: dict[str, Any]
+    status: str          # queued | running | done | dead
+    attempts: int        # attempts started so far (incremented when claimed)
+    max_attempts: int
+    run_after: datetime
+    last_error: str | None = None
+    locked_by: str | None = None
+    locked_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+@dataclass
+class ExecutionRecord:
+    id: int
+    job_id: int
+    attempt: int
+    outcome: str         # succeeded | retry | dead
+    duration_ms: int
+    error: str | None
+    finished_at: datetime
+
+
 class Store(Protocol):
     def ping(self) -> bool: ...
 
-    def ingest_order_event(self, event: EventRecord, order: NormalizedOrder) -> IngestOutcome:
-        """Atomically: insert the event if new; if new, upsert the order unless we hold a newer version."""
+    # --- events + orders --------------------------------------------------------------------
+    def ingest_order_event(self, event: EventRecord, order: NormalizedOrder,
+                           job: NewJob | None = None) -> IngestOutcome:
+        """One transaction: insert the event if new; if new, upsert the order unless we hold a newer
+        version; if the order was applied and `job` is given, enqueue it."""
         ...
 
     def get_order(self, external_id: int) -> StoredOrder | None: ...
@@ -71,7 +109,7 @@ class Store(Protocol):
 
     def list_order_ids(self) -> list[int]: ...
 
-    # --- day 9: rules + review queue -------------------------------------------------------
+    # --- rules + review queue ---------------------------------------------------------------
     def save_rule_result(self, external_id: int, result: RuleResult) -> None: ...
 
     def open_review(self, external_id: int, flags: list[dict[str, Any]]) -> tuple[int, bool]:
@@ -81,3 +119,30 @@ class Store(Protocol):
     def get_review(self, review_id: int) -> ReviewRecord | None: ...
 
     def list_reviews(self, status: str | None = None, limit: int = 100) -> list[ReviewRecord]: ...
+
+    # --- jobs ---------------------------------------------------------------------------------
+    def enqueue_job(self, job: NewJob, run_after: datetime | None = None) -> int | None:
+        """Returns the job id, or None if a job with the same dedupe_key already exists."""
+        ...
+
+    def claim_job(self, worker_id: str, now: datetime) -> Job | None:
+        """Atomically take the next due job (queued, run_after <= now), mark it running, attempts += 1."""
+        ...
+
+    def complete_job(self, job_id: int, duration_ms: int) -> None: ...
+
+    def retry_job(self, job_id: int, run_after: datetime, error: str, duration_ms: int) -> None: ...
+
+    def kill_job(self, job_id: int, error: str, duration_ms: int) -> None:
+        """Dead-letter: stop retrying, keep the job and its error for a human to look at."""
+        ...
+
+    def requeue_stale_jobs(self, now: datetime, lock_timeout: timedelta) -> int:
+        """Jobs stuck in 'running' (worker crashed) go back to the queue, or to 'dead' if out of attempts."""
+        ...
+
+    def get_job(self, job_id: int) -> Job | None: ...
+
+    def list_jobs(self, status: str | None = None, limit: int = 100) -> list[Job]: ...
+
+    def list_executions(self, job_id: int | None = None, limit: int = 100) -> list[ExecutionRecord]: ...

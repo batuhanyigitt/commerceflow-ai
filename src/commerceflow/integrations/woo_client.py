@@ -9,14 +9,28 @@ We only need reads: webhooks deliver changes, this client backfills/reconciles w
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+import time
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from typing import Any
 
-from commerceflow.http import HttpResponse, HttpTransport
+from commerceflow.http import HttpResponse, HttpTransport, TransportError
+from commerceflow.jobs.retry import (
+    PermanentError,
+    RetryPolicy,
+    TransientError,
+    call_with_retries,
+    is_transient_status,
+    parse_retry_after,
+)
+
+log = logging.getLogger("commerceflow.woo")
 
 
-class WooApiError(Exception):
+class WooApiError(PermanentError):
+    """4xx from WooCommerce: wrong credentials, missing permission, unknown order. Retrying won't help."""
+
     def __init__(self, status: int, message: str) -> None:
         super().__init__(f"WooCommerce API {status}: {message}")
         self.status = status
@@ -32,18 +46,36 @@ class WooClient:
         *,
         timeout: float = 10.0,
         per_page: int = 50,
+        retry_policy: RetryPolicy | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.base = base_url.rstrip("/") + "/wp-json/wc/v3"
         self.auth = (user, password)
         self.transport = transport
         self.timeout = timeout
         self.per_page = per_page
+        self.retry_policy = retry_policy or RetryPolicy(max_attempts=4, base_delay=1.0, max_delay=20.0)
+        self.sleep = sleep
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> HttpResponse:
-        resp = self.transport.request("GET", self.base + path, params=params, auth=self.auth, timeout=self.timeout)
-        if resp.status >= 400:
-            raise WooApiError(resp.status, resp.text(200))
-        return resp
+        url = self.base + path
+
+        def once() -> HttpResponse:
+            try:
+                resp = self.transport.request("GET", url, params=params, auth=self.auth, timeout=self.timeout)
+            except TransportError as exc:  # includes timeouts
+                raise TransientError(f"network error: {exc}") from exc
+            if is_transient_status(resp.status):
+                wait = parse_retry_after(resp.headers.get("retry-after"))
+                raise TransientError(f"HTTP {resp.status}", retry_after=wait)
+            if resp.status >= 400:
+                raise WooApiError(resp.status, resp.text(200))
+            return resp
+
+        def on_retry(attempt: int, exc: Exception, wait: float) -> None:
+            log.warning("GET %s failed (attempt %s): %s; retrying in %.1fs", path, attempt, exc, wait)
+
+        return call_with_retries(once, self.retry_policy, sleep=self.sleep, on_retry=on_retry)
 
     def get_order(self, order_id: int) -> dict[str, Any]:
         data = self._get(f"/orders/{order_id}").json()
