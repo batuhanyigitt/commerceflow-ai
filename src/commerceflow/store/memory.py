@@ -101,6 +101,21 @@ class InMemoryStore:
         items = [r for r in self.reviews.values() if status is None or r.status == status]
         return sorted(items, key=lambda r: r.id)[:limit]
 
+    def set_review_ai(self, review_id: int, ai_status: str, ai_result: dict[str, Any] | None = None,
+                      ai_error: str | None = None) -> None:
+        with self._lock:
+            review = self.reviews[review_id]
+            review.ai_status, review.ai_result, review.ai_error = ai_status, ai_result, ai_error
+
+    def request_review_ai(self, review_id: int, job: NewJob, *, retry_failed: bool = False) -> int | None:
+        allowed = ("not_requested", "failed") if retry_failed else ("not_requested",)
+        with self._lock:  # one step, like the transaction in PostgresStore
+            review = self.reviews.get(review_id)
+            if review is None or review.status != "pending" or review.ai_status not in allowed:
+                return None
+            review.ai_status, review.ai_error = "pending", None
+            return self.enqueue_job(job)
+
     # --- jobs ---------------------------------------------------------------------------------
     def enqueue_job(self, job: NewJob, run_after: datetime | None = None) -> int | None:
         with self._lock:

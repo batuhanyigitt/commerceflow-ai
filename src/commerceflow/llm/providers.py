@@ -25,6 +25,21 @@ from commerceflow.llm.base import (
     LLMTransientError,
 )
 
+# OpenAI also answers 429 when the account is out of credit or over a spend limit. Waiting does not fix
+# those, so they are permanent errors, not rate limits. (A real rate limit has type "rate_limit_error".)
+_BILLING_ERRORS = frozenset({"insufficient_quota", "credit_balance_exhausted", "organization_spend_limit_exceeded",
+                             "project_spend_limit_exceeded", "organization_usage_limit_exceeded"})
+
+
+def _is_billing_error(resp: HttpResponse) -> bool:
+    try:
+        error = resp.json().get("error")
+    except (AttributeError, ValueError):  # not JSON, or not an object
+        return False
+    if not isinstance(error, dict):
+        return False
+    return any(isinstance(v, str) and v in _BILLING_ERRORS for v in (error.get("type"), error.get("code")))
+
 
 def _post(transport: HttpTransport, url: str, headers: dict[str, str], body: dict[str, Any],
           timeout: float) -> tuple[dict[str, Any], int]:
@@ -34,6 +49,8 @@ def _post(transport: HttpTransport, url: str, headers: dict[str, str], body: dic
     except TransportError as exc:
         raise LLMTransientError(f"network error: {exc}") from exc
     latency_ms = int((time.monotonic() - started) * 1000)
+    if resp.status == 429 and _is_billing_error(resp):
+        raise LLMError(f"HTTP 429 (billing or spend limit, retrying will not help): {resp.text(300)}")
     if is_transient_status(resp.status) or resp.status == 529:  # 529 = Anthropic "overloaded"
         raise LLMTransientError(f"HTTP {resp.status}: {resp.text(200)}",
                                 retry_after=parse_retry_after(resp.headers.get("retry-after")))

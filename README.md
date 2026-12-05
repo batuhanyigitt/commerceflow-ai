@@ -11,7 +11,7 @@
 WooCommerce order events → deterministic rules → AI risk review → human decision → audit trail.
 
 > 🚧 **Built in public** as part of a 90-day applied AI engineering plan.
-> **Today:** ingestion, rules, a background job queue and a provider-agnostic LLM layer are built and tested. The AI layers are built on top of it next,
+> **Today:** ingestion, rules, a background job queue and an evidence-checked AI risk review are built and tested. Evals and the human decision loop come next,
 > see the [roadmap](#roadmap).
 
 ---
@@ -43,10 +43,10 @@ flowchart TB
         CL["WooClient<br/>read-only REST, paginated"]
         JQ["Job queue + worker<br/>retries · dead-letter"]
         RU["Deterministic rules<br/>reason codes"]
-    end
-    subgraph NEXT["Next: AI and the human loop"]
-        direction LR
         AI["AI risk review<br/>schema + evidence checks"]
+    end
+    subgraph NEXT["Next: the human loop"]
+        direction LR
         HQ["Human review<br/>approve / reject"]
         AU["Audit trail<br/>append-only"]
     end
@@ -57,12 +57,13 @@ flowchart TB
     CL -- "reconcile" --> IN
     DB ==> JQ
     JQ ==> RU
-    RU -.-> AI -.-> HQ -.-> AU
+    RU == "flagged only" ==> AI
+    AI -.-> HQ -.-> AU
 
     classDef done fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef planned fill:#f1f5f9,stroke:#94a3b8,stroke-dasharray:5 3,color:#475569
-    class WC,IN,DB,CL,JQ,RU done
-    class AI,HQ,AU planned
+    class WC,IN,DB,CL,JQ,RU,AI done
+    class HQ,AU planned
     style NOW fill:#f0fdf4,stroke:#86efac
     style NEXT fill:#f8fafc,stroke:#cbd5e1
 ```
@@ -82,6 +83,7 @@ sequenceDiagram
     participant P as Pipeline
     participant DB as PostgreSQL
     participant W as Worker
+    participant LLM as LLM provider
 
     WC->>API: POST /webhooks/woocommerce<br/>raw JSON + X-WC-Webhook-Signature
     API->>P: ingest(body, headers) in a worker thread
@@ -106,6 +108,13 @@ sequenceDiagram
     W->>DB: claim the next due job (FOR UPDATE SKIP LOCKED)
     W->>W: run the rules on the stored order
     W->>DB: save the result, open or refresh the review, mark the job done
+    opt flagged, and the review has no AI suggestion yet
+        W->>DB: mark ai_status = pending + INSERT ai_review job (one transaction)
+        W->>LLM: next job: allow-listed order view (no personal data), strict JSON schema
+        LLM-->>W: risk level, suggested action, reasons, evidence
+        W->>W: validate the shape, then check every evidence field exists in what was sent
+        W->>DB: store the suggestion, or why there is none
+    end
 ```
 
 | Result | HTTP | Meaning | WooCommerce counts it as |
@@ -144,6 +153,10 @@ refused, and events missed during an outage will be recovered by a reconcile job
 | Vendor lock-in | One `LLMProvider` protocol; OpenAI, Anthropic and Ollama adapters over plain HTTP, no SDKs; a fake provider for tests | `tests/test_llm_providers.py` |
 | Personal data reaching an LLM | An allow-list view of the order (no name, e-mail, phone, address or IP), scrubbed customer notes, and a last check on the exact prompt that fails closed | `tests/test_redact.py` |
 | Unknown AI costs | Every call, failed or not, is recorded with tokens, latency and an estimated cost | `llm_calls` table |
+| Invented facts | Every reason must cite a field, and each `evidence.field` must exist in the data actually sent to the model. Otherwise the answer is rejected. | `tests/test_review_service.py` |
+| Prompt injection in customer notes | The note is data inside `<order>`, never instructions, and `<` is escaped so a note cannot close the tag. Actions are suggestions only: a human decides. | `test_prompt_has_no_pii_and_treats_note_as_data` |
+| AI failures | A bad answer for one order (refusal, invalid or ungrounded output) sends the review to a human without a suggestion. An account problem (bad key, no credit) is dead-lettered. Rate limits are retried. | `tests/test_ai_review_job.py` |
+| Duplicate AI calls | The review is marked `pending` and its job stored in one transaction, guarded by the current status: 10 parallel requests → 1 job | `tests/db/test_postgres_store.py` |
 | Lost events | WooCommerce never resends a failed delivery: `cli reconcile --since` pulls changed orders from the REST API, and states already seen count as duplicates | `cli reconcile` |
 
 ## Data model
@@ -173,11 +186,12 @@ erDiagram
         text status "pending / approved / rejected"
         jsonb flags "reason codes at the time"
         text ai_status "not_requested / pending / done / failed"
-        jsonb ai_result "structured AI review (day 14)"
+        jsonb ai_result "suggestion, evidence, prompt version, model"
+        text ai_error "why there is no suggestion"
     }
     JOBS ||--o{ EXECUTIONS : "one per attempt"
     JOBS {
-        text kind "process_order, ..."
+        text kind "process_order / ai_review"
         text status "queued / running / done / dead"
         int attempts "bounded by max_attempts"
         timestamptz run_after "backoff schedule"
@@ -221,6 +235,8 @@ rows for demo-event-1: 1
 
 Ten identical webhooks fired at the same instant produce exactly one stored event. One extra space
 added after signing is enough to get the request rejected.
+
+**The AI review.** `python scripts/try_review.py 1026 1022 1038` runs it on fixture orders without the database. With `make worker` running, `python -m commerceflow.cli ai-review --all` queues a suggestion for every open review. Order 1038's note tries to order the model to approve. The expected answer is `hold`, with the note marked `suspicious`.
 
 ## Quick start
 
@@ -276,6 +292,7 @@ The sandbox is for local use only (`WP_ENVIRONMENT_TYPE=local`, plain HTTP). Nev
 | Unit | signatures, normalization, the rules against 40 hand-written labels, review queue, concurrency | `make test` (no Docker needed) |
 | API | HTTP status codes, fail-fast startup, readiness | `make test` |
 | Jobs | retry policy, worker outcomes with a fake clock, crash recovery | `make test` |
+| AI | output contract, evidence check, prompt injection, failure handling, against a fake provider (no network, no cost) | `make test` |
 | Database | the same guarantees enforced by real PostgreSQL: 10 parallel connections, 10 competing workers | `make test-db` |
 | CI | all of the above on every push, against a PostgreSQL service | GitHub Actions |
 
@@ -290,15 +307,23 @@ src/commerceflow/
   store/                 Store protocol: InMemoryStore (tests), PostgresStore (production)
   jobs/                  retry policy (backoff + jitter) and the queue worker
   llm/                   provider protocol, 3 HTTP adapters, PII redaction, usage metering
+  review/                AI risk review: output contract, prompt, evidence check
   integrations/          read-only WooCommerce REST client (pagination, no redirects)
   db/migrate.py          numbered plain-SQL migrations
 migrations/              SQL schema
 fixtures/orders/         40 synthetic WooCommerce orders (deterministic, incl. a prompt-injection attempt)
 evals/datasets/          hand-labeled expectations, written before any rule or prompt
-scripts/                 fixture generator, sandbox seeder, webhook sender, SQL demo
+scripts/                 fixture generator, sandbox seeder, webhook sender, SQL demo, AI review playground
 woo/                     local WooCommerce sandbox (Docker) + mu-plugins
 tests/                   unit, api/, db/
 ```
+
+## Known limitations
+
+- If a rate limit outlasts every retry, the job is dead-lettered but the review still shows its AI suggestion as
+  `pending`. A human can still decide. The fix is an `on_dead` hook in the worker.
+- The evidence check catches invented fields, not wrong conclusions drawn from real ones. How often the
+  suggestions match the hand-written labels is measured next, by the eval harness.
 
 ## Roadmap
 
@@ -311,7 +336,7 @@ Each finished day is a git tag, so you can browse the code exactly as it was on 
 - [x] **Day 9**: deterministic rules with reason codes + review queue · [`gun-09`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-09)
 - [x] **Day 10**: PostgreSQL job queue (`SKIP LOCKED`), retries with jitter, dead-letter, reconcile · [`gun-10`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-10)
 - [x] **Day 13**: provider-agnostic LLM layer with PII redaction and usage metering · [`gun-13`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-13)
-- [ ] Structured AI risk review with JSON schema and evidence validation
+- [x] **Day 14**: structured AI risk review with JSON schema and evidence validation · [`gun-14`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-14)
 - [ ] Eval harness with a CI quality gate
 - [ ] Multilingual support ticket triage (draft replies, never auto-sent)
 - [ ] Human decisions, append-only audit log, operations dashboard

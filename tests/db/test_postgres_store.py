@@ -146,3 +146,39 @@ def test_llm_calls_are_recorded(store):
     last = store.list_llm_calls(limit=1)[0]
     assert (last.provider, last.outcome, last.latency_ms, last.cost_estimate) == ("fake", "ok", 12, Decimal("0.00014"))
     assert last.id is not None and last.created_at is not None
+
+
+def test_ten_workers_asking_for_ai_at_once_queue_one_job(store, order_payloads):
+    from commerceflow.pipeline import process_order, request_ai_review
+
+    deliver(store, order_payloads[1026])
+    review_id = process_order(store, 1026).review_id
+    jobs_before = len(store.list_jobs(limit=10_000))
+    barrier = threading.Barrier(10)
+    results = []
+
+    def worker():
+        barrier.wait()
+        results.append(request_ai_review(store, review_id))
+
+    threads = [threading.Thread(target=worker) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count(True) == 1 and results.count(False) == 9
+    assert len(store.list_jobs(limit=10_000)) == jobs_before + 1
+    assert store.get_review(review_id).ai_status == "pending"
+
+
+def test_ai_suggestion_round_trip(store, order_payloads):
+    from commerceflow.pipeline import process_order
+
+    deliver(store, order_payloads[1026])
+    review_id = process_order(store, 1026).review_id
+    store.set_review_ai(review_id, "done", ai_result={"suggested_action": "hold", "evidence": [{"field": "total"}]})
+    review = store.get_review(review_id)
+    assert review.ai_status == "done" and review.ai_result["evidence"][0]["field"] == "total"
+    store.set_review_ai(review_id, "failed", ai_error="LLMRefusal: no")
+    review = store.get_review(review_id)
+    assert (review.ai_status, review.ai_result, review.ai_error) == ("failed", None, "LLMRefusal: no")

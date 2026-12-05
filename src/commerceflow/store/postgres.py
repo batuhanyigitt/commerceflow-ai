@@ -88,6 +88,19 @@ WHERE (%(status)s::text IS NULL OR status = %(status)s)
 ORDER BY id LIMIT %(limit)s
 """
 
+SET_REVIEW_AI = """
+UPDATE reviews SET ai_status = %(ai_status)s, ai_result = %(ai_result)s, ai_error = %(ai_error)s, updated_at = now()
+WHERE id = %(id)s
+"""
+
+# The WHERE clause is the guard: two workers asking at the same time -> the second one updates no row.
+MARK_AI_REQUESTED = """
+UPDATE reviews SET ai_status = 'pending', ai_error = NULL, updated_at = now()
+WHERE id = %(id)s AND status = 'pending'
+  AND (ai_status = 'not_requested' OR (%(retry_failed)s AND ai_status = 'failed'))
+RETURNING id
+"""
+
 # --- jobs --------------------------------------------------------------------------------------
 
 INSERT_JOB = """
@@ -273,6 +286,20 @@ class PostgresStore:
         with self.pool.connection() as conn:
             rows = conn.execute(LIST_REVIEWS, {"status": status, "limit": limit}).fetchall()
         return [ReviewRecord(**r) for r in rows]
+
+    def set_review_ai(self, review_id: int, ai_status: str, ai_result: dict[str, Any] | None = None,
+                      ai_error: str | None = None) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(SET_REVIEW_AI, {"id": review_id, "ai_status": ai_status, "ai_error": ai_error,
+                                         "ai_result": Jsonb(ai_result) if ai_result is not None else None})
+
+    def request_review_ai(self, review_id: int, job: NewJob, *, retry_failed: bool = False) -> int | None:
+        # One transaction: the review is marked and the job is stored together, or neither (same idea as ingest).
+        with self.pool.connection() as conn, conn.transaction():
+            if conn.execute(MARK_AI_REQUESTED, {"id": review_id, "retry_failed": retry_failed}).fetchone() is None:
+                return None
+            row = conn.execute(INSERT_JOB, self._job_params(job, None)).fetchone()
+            return int(row["id"]) if row else None
 
     # --- jobs ---------------------------------------------------------------------------------
     @staticmethod

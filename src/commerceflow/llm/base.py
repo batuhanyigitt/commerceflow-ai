@@ -42,8 +42,13 @@ class LLMResult:
 
 
 class LLMProvider(Protocol):
-    name: str
-    model: str
+    # Read-only properties, so a wrapper like MeteredProvider (which only exposes them) also counts as a
+    # provider. A plain attribute here would mean "anyone may assign to it".
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
 
     def complete_json(self, *, system: str, user: str, schema: dict[str, Any], schema_name: str) -> LLMResult:
         """Return an object that follows `schema`. Raise LLMRefusal / LLMInvalidOutput / LLMTransientError."""

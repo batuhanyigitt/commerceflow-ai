@@ -136,6 +136,14 @@ class Store(Protocol):
 
     def list_reviews(self, status: str | None = None, limit: int = 100) -> list[ReviewRecord]: ...
 
+    def set_review_ai(self, review_id: int, ai_status: str, ai_result: dict[str, Any] | None = None,
+                      ai_error: str | None = None) -> None: ...
+
+    def request_review_ai(self, review_id: int, job: NewJob, *, retry_failed: bool = False) -> int | None:
+        """Mark the review's AI suggestion 'pending' AND store `job`, in one step. Only a pending review whose
+        ai_status is 'not_requested' (or 'failed', with retry_failed) qualifies; otherwise returns None."""
+        ...
+
     # --- jobs ---------------------------------------------------------------------------------
     def enqueue_job(self, job: NewJob, run_after: datetime | None = None) -> int | None:
         """Returns the job id, or None if a job with the same dedupe_key already exists."""

@@ -74,6 +74,8 @@ def cmd_worker(settings: Settings, _args: argparse.Namespace) -> int:
     import threading
 
     from commerceflow.jobs.worker import Worker
+    from commerceflow.llm.factory import build_provider
+    from commerceflow.llm.metering import MeteredProvider, Pricing
     from commerceflow.pipeline import build_handlers
     from commerceflow.store.postgres import PostgresStore
 
@@ -84,7 +86,13 @@ def cmd_worker(settings: Settings, _args: argparse.Namespace) -> int:
     signal.signal(signal.SIGINT, lambda *_: stop.set())   # finish the current job, then exit
     signal.signal(signal.SIGTERM, lambda *_: stop.set())  # what `docker stop` sends
     try:
-        Worker(store, build_handlers(store)).run_forever(stop)
+        provider: MeteredProvider | None = None
+        if settings.llm_provider != "fake":  # fails fast here if the provider's key is missing
+            pricing = Pricing(settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
+            provider = MeteredProvider(build_provider(settings), store, "risk_review", pricing)
+        logging.getLogger("commerceflow.worker").info(
+            "AI suggestions: %s", f"{provider.name}/{provider.model}" if provider else "off (LLM_PROVIDER=fake)")
+        Worker(store, build_handlers(store, provider=provider)).run_forever(stop)
     finally:
         store.close()
     return 0
@@ -146,6 +154,40 @@ def cmd_llm_ping(settings: Settings, _args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ai_review(settings: Settings, args: argparse.Namespace) -> int:
+    """Queue AI suggestions for pending reviews that have none. A backfill: reviews opened before AI existed,
+    or (with --retry-failed) after fixing a key or the prompt. The worker makes the actual calls."""
+    from commerceflow.pipeline import request_ai_review
+    from commerceflow.store.postgres import PostgresStore
+
+    if not args.order and not args.all:
+        print("choose orders with --order N (repeatable), or use --all")
+        return 2
+    if settings.llm_provider == "fake":
+        print("LLM_PROVIDER=fake: the worker would not run AI reviews. Set a real provider in .env first.")
+        return 2
+    settings.require("database_url")
+    store = PostgresStore(settings.database_url, max_size=1)
+    try:
+        reviews = store.list_reviews("pending", limit=10_000)
+        if args.order:
+            missing = sorted(set(args.order) - {r.order_external_id for r in reviews})
+            if missing:
+                print(f"no pending review for order(s): {missing}")
+            reviews = [r for r in reviews if r.order_external_id in set(args.order)]
+        queued = [r.order_external_id for r in reviews
+                  if request_ai_review(store, r.id, retry_failed=args.retry_failed)]
+        print(f"queued {len(queued)} AI review job(s): {queued}")
+        if len(queued) < len(reviews):
+            print(f"skipped {len(reviews) - len(queued)}: already suggested, already queued, "
+                  "or failed (use --retry-failed)")
+        if queued:
+            print("the worker makes the calls: python -m commerceflow.cli worker")
+    finally:
+        store.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
@@ -162,6 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--since", required=True, help="UTC, e.g. 2026-12-01T00:00:00")
     p.set_defaults(func=cmd_reconcile)
     sub.add_parser("llm-ping", help="call the configured LLM provider once").set_defaults(func=cmd_llm_ping)
+    p = sub.add_parser("ai-review", help="queue AI suggestions for pending reviews that have none")
+    p.add_argument("--order", type=int, action="append", help="an order id (repeatable)")
+    p.add_argument("--all", action="store_true", help="every pending review without a suggestion")
+    p.add_argument("--retry-failed", action="store_true", help="also re-queue reviews whose AI step failed")
+    p.set_defaults(func=cmd_ai_review)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 

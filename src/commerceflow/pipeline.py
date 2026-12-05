@@ -19,6 +19,9 @@ from commerceflow.domain.normalize import InvalidOrderPayload, normalize_payload
 from commerceflow.domain.rules import RuleConfig, RuleResult, evaluate
 from commerceflow.jobs.retry import PermanentError
 from commerceflow.jobs.worker import Handler
+from commerceflow.llm.base import LLMError, LLMInvalidOutput, LLMProvider, LLMRefusal
+from commerceflow.llm.redact import PIILeakError
+from commerceflow.review.service import PROMPT_VERSION, ReviewService
 from commerceflow.security.webhook import verify
 from commerceflow.store.base import EventRecord, NewJob, Store
 
@@ -112,8 +115,11 @@ class ProcessResult:
     review_id: int | None
 
 
-def process_order(store: Store, external_id: int, config: RuleConfig | None = None) -> ProcessResult:
+def process_order(store: Store, external_id: int, config: RuleConfig | None = None, *,
+                  request_ai: bool = False) -> ProcessResult:
     """Evaluate the rules on the STORED order (the latest state we accepted); open or refresh a review.
+
+    request_ai=True also queues an AI suggestion when the review has none (new review, or changed flags).
 
     Safe to run twice: the worker may run a job again after a crash.
     """
@@ -128,15 +134,79 @@ def process_order(store: Store, external_id: int, config: RuleConfig | None = No
         review_id, created = store.open_review(external_id, [f.to_dict() for f in result.flags])
         log.info("order %s -> review %s (%s) flags=%s", external_id, review_id,
                  "new" if created else "updated", result.codes)
+        if request_ai and request_ai_review(store, review_id):
+            log.info("review %s: AI suggestion requested", review_id)
     return ProcessResult(rules=result, review_id=review_id)
 
 
-def build_handlers(store: Store, rule_config: RuleConfig | None = None) -> dict[str, Handler]:
-    def handle_process_order(payload: dict[str, Any]) -> None:
-        try:
-            external_id = int(payload["external_id"])
-        except (KeyError, TypeError, ValueError) as exc:  # a malformed job will be malformed every time
-            raise PermanentError(f"bad job payload: {exc!r}") from exc
-        process_order(store, external_id, rule_config)
+def request_ai_review(store: Store, review_id: int, *, retry_failed: bool = False) -> bool:
+    """Queue an AI suggestion for a review that has none. True if a job was queued.
 
-    return {"process_order": handle_process_order}
+    The review is marked 'pending' and the job is stored in one step. That status check is what prevents
+    duplicate requests (a replayed event, two workers), so the job needs no dedupe key.
+    """
+    job = NewJob("ai_review", {"review_id": review_id})
+    return store.request_review_ai(review_id, job, retry_failed=retry_failed) is not None
+
+
+def run_ai_review(store: Store, service: ReviewService, review_id: int) -> str:
+    """Attach an AI suggestion to a pending review. Returns the resulting ai_status. Safe to run twice."""
+    review = store.get_review(review_id)
+    if review is None:
+        raise PermanentError(f"review {review_id} not found")
+    if review.status != "pending" or review.ai_status == "done":
+        return review.ai_status  # a human already decided, or a suggestion exists: nothing to do
+    stored = store.get_order(review.order_external_id)
+    if stored is None:
+        raise PermanentError(f"order {review.order_external_id} not found")
+    order = NormalizedOrder.model_validate(stored.data)
+    try:
+        suggestion = service.review(order, review.flags)
+    except (LLMRefusal, LLMInvalidOutput, PIILeakError) as exc:
+        # A problem with THIS order's answer, or our PII guard stopped the call. Expected now and then:
+        # the review goes to a human without a suggestion. No alarm; the eval measures how often it happens.
+        store.set_review_ai(review_id, "failed", ai_error=_describe(exc))
+        log.warning("review %s: no AI suggestion (%s)", review_id, type(exc).__name__)
+        return "failed"
+    except LLMError as exc:
+        # Bad key, no credit, unknown model: a SYSTEM problem that will hit every order. Say why on the
+        # review, then re-raise: the job goes to the dead-letter list, where an engineer looks.
+        store.set_review_ai(review_id, "failed", ai_error=_describe(exc))
+        raise
+    # LLMTransientError (rate limit, timeout, overload) is not caught here: the worker retries it.
+    store.set_review_ai(review_id, "done", ai_result={
+        **suggestion.model_dump(), "prompt_version": PROMPT_VERSION,
+        "provider": service.provider.name, "model": service.provider.model,
+    })
+    log.info("review %s (order %s): AI suggests %s (risk=%s, note=%s)", review_id, review.order_external_id,
+             suggestion.suggested_action, suggestion.risk_level, suggestion.customer_note_assessment)
+    return "done"
+
+
+def _describe(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"[:500]
+
+
+def _job_int(payload: dict[str, Any], key: str) -> int:
+    try:
+        return int(payload[key])
+    except (KeyError, TypeError, ValueError) as exc:  # a malformed job will be malformed every time
+        raise PermanentError(f"bad job payload: {exc!r}") from exc
+
+
+def build_handlers(store: Store, rule_config: RuleConfig | None = None, *,
+                   provider: LLMProvider | None = None) -> dict[str, Handler]:
+    """provider=None: rules only. No AI jobs are queued, so none can fail for lack of a handler."""
+
+    def handle_process_order(payload: dict[str, Any]) -> None:
+        process_order(store, _job_int(payload, "external_id"), rule_config, request_ai=provider is not None)
+
+    handlers: dict[str, Handler] = {"process_order": handle_process_order}
+    if provider is not None:
+        service = ReviewService(provider)
+
+        def handle_ai_review(payload: dict[str, Any]) -> None:
+            run_ai_review(store, service, _job_int(payload, "review_id"))
+
+        handlers["ai_review"] = handle_ai_review
+    return handlers
