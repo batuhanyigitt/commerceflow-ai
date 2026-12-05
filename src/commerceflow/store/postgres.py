@@ -22,6 +22,7 @@ from commerceflow.store.base import (
     ExecutionRecord,
     IngestOutcome,
     Job,
+    LLMCallRecord,
     NewJob,
     ReviewRecord,
     StoredOrder,
@@ -149,6 +150,20 @@ LIST_EXECUTIONS = """
 SELECT id, job_id, attempt, outcome, duration_ms, error, finished_at FROM executions
 WHERE (%(job_id)s::bigint IS NULL OR job_id = %(job_id)s)
 ORDER BY id DESC LIMIT %(limit)s
+"""
+
+# --- LLM usage ---------------------------------------------------------------------------------
+
+INSERT_LLM_CALL = """
+INSERT INTO llm_calls (provider, model, purpose, outcome, latency_ms, input_tokens, output_tokens,
+                       cost_estimate, error)
+VALUES (%(provider)s, %(model)s, %(purpose)s, %(outcome)s, %(latency_ms)s, %(input_tokens)s,
+        %(output_tokens)s, %(cost_estimate)s, %(error)s)
+"""
+LIST_LLM_CALLS = """
+SELECT id, provider, model, purpose, outcome, latency_ms, input_tokens, output_tokens, cost_estimate, error,
+       created_at
+FROM llm_calls ORDER BY id DESC LIMIT %(limit)s
 """
 
 
@@ -313,3 +328,15 @@ class PostgresStore:
         with self.pool.connection() as conn:
             rows = conn.execute(LIST_EXECUTIONS, {"job_id": job_id, "limit": limit}).fetchall()
         return [ExecutionRecord(**r) for r in rows]
+
+    # --- LLM usage ------------------------------------------------------------------------------
+    def record_llm_call(self, record: LLMCallRecord) -> None:
+        params = {k: getattr(record, k) for k in ("provider", "model", "purpose", "outcome", "latency_ms",
+                                                    "input_tokens", "output_tokens", "cost_estimate", "error")}
+        with self.pool.connection() as conn:
+            conn.execute(INSERT_LLM_CALL, params)
+
+    def list_llm_calls(self, limit: int = 100) -> list[LLMCallRecord]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(LIST_LLM_CALLS, {"limit": limit}).fetchall()
+        return [LLMCallRecord(**r) for r in rows]

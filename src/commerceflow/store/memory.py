@@ -14,6 +14,7 @@ from commerceflow.store.base import (
     ExecutionRecord,
     IngestOutcome,
     Job,
+    LLMCallRecord,
     NewJob,
     ReviewRecord,
     StoredOrder,
@@ -36,6 +37,7 @@ class InMemoryStore:
         self._review_ids = itertools.count(1)
         self._job_ids = itertools.count(1)
         self._execution_ids = itertools.count(1)
+        self.llm_calls: list[LLMCallRecord] = []
 
     def ping(self) -> bool:
         return True
@@ -168,3 +170,12 @@ class InMemoryStore:
     def list_executions(self, job_id: int | None = None, limit: int = 100) -> list[ExecutionRecord]:
         items = [e for e in self.executions if job_id is None or e.job_id == job_id]
         return sorted(items, key=lambda e: e.id, reverse=True)[:limit]
+
+    # --- LLM usage ------------------------------------------------------------------------------
+    def record_llm_call(self, record: LLMCallRecord) -> None:
+        with self._lock:
+            record.id, record.created_at = len(self.llm_calls) + 1, _now()
+            self.llm_calls.append(record)
+
+    def list_llm_calls(self, limit: int = 100) -> list[LLMCallRecord]:
+        return list(reversed(self.llm_calls))[:limit]

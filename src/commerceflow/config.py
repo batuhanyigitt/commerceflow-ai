@@ -7,6 +7,7 @@ Missing required settings fail fast at startup instead of failing later inside a
 from __future__ import annotations
 
 import os
+from decimal import Decimal
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -37,10 +38,24 @@ class Settings(BaseModel):
     woo_timeout_s: float = 10.0
     woo_webhook_secret: str = ""
 
+    # LLM
+    llm_provider: str = "fake"            # fake | openai | anthropic | ollama
+    llm_model: str = ""
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    ollama_base_url: str = "http://localhost:11434"
+    llm_timeout_s: float = 30.0
+    llm_temperature: float | None = None  # leave empty unless your model accepts it
+    llm_max_tokens: int = 1024
+    llm_price_in_per_mtok: Decimal | None = None   # from the provider's pricing page
+    llm_price_out_per_mtok: Decimal | None = None
+
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Settings:
         source = dict(os.environ) if env is None else env
-        data = {name: source[name.upper()] for name in cls.model_fields if name.upper() in source}
+        # empty strings mean "not set" (so optional numbers like LLM_TEMPERATURE= stay None)
+        data = {name: source[name.upper()] for name in cls.model_fields
+                if name.upper() in source and source[name.upper()] != ""}
         return cls.model_validate(data)
 
     def require(self, *names: str) -> None:

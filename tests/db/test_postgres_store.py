@@ -134,3 +134,15 @@ def test_a_decided_review_does_not_block_a_new_one(store, order_payloads):
     second_id, created = store.open_review(1026, flags)
     assert created and second_id != first_id
     assert [r.status for r in store.list_reviews()] == ["approved", "pending"]
+
+
+def test_llm_calls_are_recorded(store):
+    from decimal import Decimal
+
+    from commerceflow.store.base import LLMCallRecord
+
+    store.record_llm_call(LLMCallRecord(provider="fake", model="m", purpose="ping", outcome="ok", latency_ms=12,
+                                        input_tokens=100, output_tokens=20, cost_estimate=Decimal("0.000140")))
+    last = store.list_llm_calls(limit=1)[0]
+    assert (last.provider, last.outcome, last.latency_ms, last.cost_estimate) == ("fake", "ok", 12, Decimal("0.00014"))
+    assert last.id is not None and last.created_at is not None

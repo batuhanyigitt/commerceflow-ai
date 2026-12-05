@@ -115,6 +115,37 @@ def cmd_reconcile(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_llm_ping(settings: Settings, _args: argparse.Namespace) -> int:
+    """Call the configured provider once with a tiny structured request, and record the call."""
+    from commerceflow.llm.base import LLMError, LLMTransientError
+    from commerceflow.llm.factory import build_provider
+    from commerceflow.llm.metering import MeteredProvider, Pricing
+    from commerceflow.store.postgres import PostgresStore
+
+    settings.require("database_url")
+    store = PostgresStore(settings.database_url, max_size=1)
+    try:
+        pricing = Pricing(settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
+        provider = MeteredProvider(build_provider(settings), store, "ping", pricing)
+        schema = {"type": "object", "additionalProperties": False, "required": ["ok", "language"],
+                  "properties": {"ok": {"type": "boolean"}, "language": {"type": "string"}}}
+        try:
+            result = provider.complete_json(
+                system="Reply with the requested JSON only.",
+                user="Set ok to true and language to the ISO 639-1 code of: 'Dzień dobry, jak się masz?'",
+                schema=schema, schema_name="ping")
+        except (LLMError, LLMTransientError) as exc:
+            print(f"{provider.name}/{provider.model} failed: {type(exc).__name__}: {exc}")
+            return 1
+        print(f"{result.provider}/{result.model} {result.latency_ms} ms "
+              f"in={result.input_tokens} out={result.output_tokens} -> {result.data}")
+        last = store.list_llm_calls(limit=1)[0]
+        print(f"recorded: llm_calls #{last.id} outcome={last.outcome} cost={last.cost_estimate}")
+    finally:
+        store.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
@@ -130,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("reconcile", help="ingest orders modified since a UTC time (missed webhooks)")
     p.add_argument("--since", required=True, help="UTC, e.g. 2026-12-01T00:00:00")
     p.set_defaults(func=cmd_reconcile)
+    sub.add_parser("llm-ping", help="call the configured LLM provider once").set_defaults(func=cmd_llm_ping)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 

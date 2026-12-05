@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any, Protocol
 
 from commerceflow.domain.models import NormalizedOrder
@@ -93,6 +94,21 @@ class ExecutionRecord:
     finished_at: datetime
 
 
+@dataclass
+class LLMCallRecord:
+    provider: str
+    model: str
+    purpose: str
+    outcome: str                 # ok | <error class name>
+    latency_ms: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_estimate: Decimal | None = None
+    error: str | None = None
+    id: int | None = None
+    created_at: datetime | None = None
+
+
 class Store(Protocol):
     def ping(self) -> bool: ...
 
@@ -146,3 +162,8 @@ class Store(Protocol):
     def list_jobs(self, status: str | None = None, limit: int = 100) -> list[Job]: ...
 
     def list_executions(self, job_id: int | None = None, limit: int = 100) -> list[ExecutionRecord]: ...
+
+    # --- LLM usage ------------------------------------------------------------------------------
+    def record_llm_call(self, record: LLMCallRecord) -> None: ...
+
+    def list_llm_calls(self, limit: int = 100) -> list[LLMCallRecord]: ...

@@ -11,7 +11,7 @@
 WooCommerce order events → deterministic rules → AI risk review → human decision → audit trail.
 
 > 🚧 **Built in public** as part of a 90-day applied AI engineering plan.
-> **Today:** ingestion, rules and a background job queue are built and tested. The AI layers are built on top of it next,
+> **Today:** ingestion, rules, a background job queue and a provider-agnostic LLM layer are built and tested. The AI layers are built on top of it next,
 > see the [roadmap](#roadmap).
 
 ---
@@ -141,6 +141,9 @@ refused, and events missed during an outage will be recovered by a reconcile job
 | Workers competing for jobs | `FOR UPDATE SKIP LOCKED`: 10 workers, 30 jobs, each job taken once | `tests/db/test_job_queue_db.py` |
 | Temporary vs permanent failures | Bounded retries with full jitter; permanent errors go straight to the dead-letter state | `tests/test_retry.py`, `tests/test_worker.py` |
 | Worker crash | A stale lock returns the job to the queue; handlers are safe to run twice | `test_crashed_worker_job_is_requeued_not_lost` |
+| Vendor lock-in | One `LLMProvider` protocol; OpenAI, Anthropic and Ollama adapters over plain HTTP, no SDKs; a fake provider for tests | `tests/test_llm_providers.py` |
+| Personal data reaching an LLM | An allow-list view of the order (no name, e-mail, phone, address or IP), scrubbed customer notes, and a last check on the exact prompt that fails closed | `tests/test_redact.py` |
+| Unknown AI costs | Every call, failed or not, is recorded with tokens, latency and an estimated cost | `llm_calls` table |
 | Lost events | WooCommerce never resends a failed delivery: `cli reconcile --since` pulls changed orders from the REST API, and states already seen count as duplicates | `cli reconcile` |
 
 ## Data model
@@ -185,6 +188,13 @@ erDiagram
         text outcome "succeeded / retry / dead"
         int duration_ms
         text error
+    }
+    LLM_CALLS {
+        text provider "openai / anthropic / ollama"
+        text purpose "risk_review, ping, ..."
+        text outcome "ok or the error type"
+        int latency_ms
+        numeric cost_estimate "NULL when prices are not set"
     }
 ```
 
@@ -279,6 +289,7 @@ src/commerceflow/
   domain/                WooCommerce payload -> NormalizedOrder (Decimal money, UTC times, PII in one place)
   store/                 Store protocol: InMemoryStore (tests), PostgresStore (production)
   jobs/                  retry policy (backoff + jitter) and the queue worker
+  llm/                   provider protocol, 3 HTTP adapters, PII redaction, usage metering
   integrations/          read-only WooCommerce REST client (pagination, no redirects)
   db/migrate.py          numbered plain-SQL migrations
 migrations/              SQL schema
@@ -299,7 +310,7 @@ Each finished day is a git tag, so you can browse the code exactly as it was on 
 - [x] **Day 8**: signed webhooks, idempotent ingest, out-of-order protection · [`gun-08`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-08)
 - [x] **Day 9**: deterministic rules with reason codes + review queue · [`gun-09`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-09)
 - [x] **Day 10**: PostgreSQL job queue (`SKIP LOCKED`), retries with jitter, dead-letter, reconcile · [`gun-10`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-10)
-- [ ] Provider-agnostic LLM layer with PII redaction and usage metering
+- [x] **Day 13**: provider-agnostic LLM layer with PII redaction and usage metering · [`gun-13`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-13)
 - [ ] Structured AI risk review with JSON schema and evidence validation
 - [ ] Eval harness with a CI quality gate
 - [ ] Multilingual support ticket triage (draft replies, never auto-sent)

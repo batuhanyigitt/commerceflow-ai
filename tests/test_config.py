@@ -24,3 +24,10 @@ def test_load_dotenv_does_not_override_existing(tmp_path, monkeypatch):
     load_dotenv(env_file)
     assert os.environ["CF_TEST_A"] == "from_shell"
     assert os.environ["CF_TEST_B"] == "quoted"
+
+
+def test_empty_values_mean_not_set():
+    s = Settings.from_env({"LLM_TEMPERATURE": "", "LLM_PROVIDER": "", "LLM_MAX_TOKENS": "512"})
+    assert s.llm_temperature is None    # not 0.0, and no validation error for ""
+    assert s.llm_provider == "fake"     # the default
+    assert s.llm_max_tokens == 512
