@@ -100,8 +100,14 @@ class InMemoryStore:
     def get_review(self, review_id: int) -> ReviewRecord | None:
         return self.reviews.get(review_id)
 
-    def list_reviews(self, status: str | None = None, limit: int = 100) -> list[ReviewRecord]:
-        items = [r for r in self.reviews.values() if status is None or r.status == status]
+    def list_reviews(
+        self, status: str | None = None, limit: int = 100, *, after_id: int = 0,
+    ) -> list[ReviewRecord]:
+        with self._lock:
+            items = [
+                r for r in self.reviews.values()
+                if r.id > after_id and (status is None or r.status == status)
+            ]
         return sorted(items, key=lambda r: r.id)[:limit]
 
     def set_review_ai(self, review_id: int, ai_status: str, ai_result: dict[str, Any] | None = None,

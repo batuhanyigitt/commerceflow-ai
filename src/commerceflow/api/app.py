@@ -6,15 +6,19 @@ import hmac
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated, Literal
+from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from commerceflow import __version__
 from commerceflow.config import Settings, load_dotenv
 from commerceflow.pipeline import IngestStatus, ingest_woocommerce_webhook
-from commerceflow.store.base import Store
+from commerceflow.review.decisions import DecisionError, ReviewConflict, decide
+from commerceflow.store.base import ReviewRecord, Store
 from commerceflow.triage.service import TicketIn
 
 log = logging.getLogger("commerceflow.api")
@@ -30,6 +34,35 @@ STATUS_CODES = {
     IngestStatus.INVALID_SIGNATURE: 401,
     IngestStatus.INVALID_PAYLOAD: 400,
 }
+
+
+def require_dashboard(request: Request) -> None:
+    settings: Settings = request.app.state.settings
+    if not settings.dashboard_api_key:
+        raise HTTPException(status_code=503, detail="Dashboard API unavailable")
+    supplied = request.headers.get("authorization", "")
+    expected = f"Bearer {settings.dashboard_api_key}"
+    if not hmac.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Invalid dashboard credentials",
+                            headers={"WWW-Authenticate": "Bearer"})
+
+
+def review_summary(review: ReviewRecord) -> dict[str, object]:
+    return {
+        "review_id": review.id,
+        "order_id": review.order_external_id,
+        "status": review.status,
+        "ai_status": review.ai_status,
+        "created_at": review.created_at,
+        "decided_at": review.decided_at,
+    }
+
+
+class ReviewDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
+    reason: str = Field(max_length=1000)
 
 
 def create_app(settings: Settings | None = None, store: Store | None = None) -> FastAPI:
@@ -102,6 +135,79 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
                                 headers={"WWW-Authenticate": "Bearer"})
         ticket_id = request.app.state.store.add_ticket(ticket.subject, ticket.body, ticket.order_id)
         return {"ticket_id": ticket_id, "status": "new"}
+
+    @app.get("/api/reviews")
+    def list_dashboard_reviews(
+        request: Request,
+        status: Literal["pending", "approved", "rejected"] | None = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+        after_id: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
+    ) -> dict[str, object]:
+        require_dashboard(request)
+        review_store: Store = request.app.state.store
+        records = review_store.list_reviews(status=status, limit=limit + 1, after_id=after_id)
+        page = records[:limit]
+        return {
+            "items": [review_summary(review) for review in page],
+            "next_after_id": page[-1].id if len(records) > limit else None,
+        }
+
+    @app.get("/api/reviews/{review_id}")
+    def get_dashboard_review(
+        review_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
+        request: Request,
+    ) -> dict[str, object]:
+        require_dashboard(request)
+        review_store: Store = request.app.state.store
+        review = review_store.get_review(review_id)
+        if review is None:
+            raise HTTPException(status_code=404, detail="Review not found")
+        order = review_store.get_order(review.order_external_id)
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found")
+
+        customer = order.data.get("customer") or {}
+        return {
+            **review_summary(review),
+            "flags": review.flags,
+            "ai_result": review.ai_result,
+            "decided_by": review.decided_by,
+            "decision_reason": review.decision_reason,
+            "order": {
+                "status": order.status,
+                "currency": order.currency,
+                "total": order.total,
+                "billing_country": order.data.get("billing_country"),
+                "shipping_country": order.data.get("shipping_country"),
+                "customer": {"name": customer.get("name"), "email": customer.get("email")},
+            },
+        }
+
+    @app.post("/api/reviews/{review_id}/decision")
+    def create_review_decision(
+        review_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
+        body: ReviewDecisionIn,
+        request: Request,
+    ) -> JSONResponse:
+        require_dashboard(request)
+
+        decision_store = request.app.state.store
+
+        decision_store = request.app.state.store
+        if not callable(getattr(decision_store, "decide_review", None)):
+            raise HTTPException(status_code=503, detail="Review decisions unavailable")
+
+        reviewer = request.headers.get("x-reviewer", "")
+        request_id = uuid4().hex
+        headers = {"X-Request-ID": request_id}
+        try:
+            review = decide(decision_store, review_id, body.decision, reviewer, body.reason, request_id)
+        except DecisionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc), headers=headers) from exc
+        except ReviewConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc), headers=headers) from exc
+
+        return JSONResponse({"review_id": review.id, "status": review.status}, headers=headers)
 
     return app
 

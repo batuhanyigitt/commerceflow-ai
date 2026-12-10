@@ -1,0 +1,86 @@
+.main {
+  width: min(100% - 2rem, 68rem);
+  margin: 3rem auto;
+  display: grid;
+  gap: 1.5rem;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.filters select,
+.filters button {
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 0.5rem;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.table th,
+.table td {
+  padding: 0.875rem 1rem;
+  white-space: nowrap;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.table thead {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.main a {
+  justify-self: start;
+  text-decoration: underline;
+}
+
+.section {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 0.5rem;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
+.detailList {
+  padding-inline-start: 1.25rem;
+}
+
+.decisionForm {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 42rem;
+}
+
+.decisionForm textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  padding: 0.75rem;
+}

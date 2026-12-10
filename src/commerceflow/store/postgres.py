@@ -85,8 +85,21 @@ REVIEW_COLUMNS = """id, order_external_id, status, flags, ai_status, ai_result, 
 SELECT_REVIEW = f"SELECT {REVIEW_COLUMNS} FROM reviews WHERE id = %(id)s"
 LIST_REVIEWS = f"""
 SELECT {REVIEW_COLUMNS} FROM reviews
-WHERE (%(status)s::text IS NULL OR status = %(status)s)
+WHERE id > %(after_id)s AND (%(status)s::text IS NULL OR status = %(status)s)
 ORDER BY id LIMIT %(limit)s
+"""
+
+DECIDE_REVIEW = f"""
+UPDATE reviews
+SET status = %(status)s, decided_by = %(reviewer)s, decision_reason = %(reason)s,
+    decided_at = now(), updated_at = now()
+WHERE id = %(id)s AND status = 'pending'
+RETURNING {REVIEW_COLUMNS}
+"""
+
+INSERT_REVIEW_AUDIT = """
+INSERT INTO audit_log (actor, action, entity_type, entity_id, details, correlation_id)
+VALUES (%(actor)s, %(action)s, 'review', %(entity_id)s, %(details)s, %(correlation_id)s)
 """
 
 SET_REVIEW_AI = """
@@ -300,10 +313,52 @@ class PostgresStore:
             row = conn.execute(SELECT_REVIEW, {"id": review_id}).fetchone()
         return ReviewRecord(**row) if row else None
 
-    def list_reviews(self, status: str | None = None, limit: int = 100) -> list[ReviewRecord]:
+    def list_reviews(
+        self, status: str | None = None, limit: int = 100, *, after_id: int = 0,
+    ) -> list[ReviewRecord]:
         with self.pool.connection() as conn:
-            rows = conn.execute(LIST_REVIEWS, {"status": status, "limit": limit}).fetchall()
+            rows = conn.execute(
+                LIST_REVIEWS, {"status": status, "limit": limit, "after_id": after_id},
+            ).fetchall()
         return [ReviewRecord(**r) for r in rows]
+
+    def decide_review(
+        self, review_id: int, status: str, reviewer: str, reason: str,
+        correlation_id: str | None = None,
+    ) -> ReviewRecord | None:
+        if status not in {"approved", "rejected"}:
+            raise ValueError("review status must be approved or rejected")
+
+        with self.pool.connection() as conn, conn.transaction():
+            row = conn.execute(DECIDE_REVIEW, {
+                "id": review_id, "status": status, "reviewer": reviewer, "reason": reason,
+            }).fetchone()
+            if row is None:
+                return None
+
+            review = ReviewRecord(**row)
+            suggestion = (review.ai_result or {}).get("suggested_action")
+            agreed = None
+            if suggestion == "approve":
+                agreed = status == "approved"
+            elif suggestion in ("hold", "escalate"):
+                agreed = status == "rejected"
+
+            conn.execute(INSERT_REVIEW_AUDIT, {
+                "actor": reviewer,
+                "action": f"review.{status}",
+                "entity_id": str(review.id),
+                "correlation_id": correlation_id,
+                "details": Jsonb({
+                    "order_id": review.order_external_id,
+                    "decision": status,
+                    "flags": [flag["code"] for flag in review.flags if "code" in flag],
+                    "ai_suggestion": suggestion,
+                    "ai_agreed": agreed,
+                }),
+            })
+
+        return review
 
     def set_review_ai(self, review_id: int, ai_status: str, ai_result: dict[str, Any] | None = None,
                       ai_error: str | None = None) -> None:
