@@ -1,4 +1,7 @@
-.PHONY: install up down migrate api test lint test-db worker eval eval-live
+.PHONY: install up down migrate api test lint test-db worker eval eval-live qa
+
+qa:  ## run the local Chromium storefront scan
+	python -m commerceflow.cli qa run
 
 install:  ## create venv and install the package with dev tools
 	python3.12 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"

@@ -342,6 +342,48 @@ def cmd_ask(settings: Settings, args: argparse.Namespace) -> int:
     return 0 if result.stopped_reason == "answered" else 1
 
 
+def cmd_qa_run(_settings: Settings, args: argparse.Namespace) -> int:
+    from commerceflow.qa.checks import run_qa
+
+    return run_qa(args.bug)
+
+
+\
+def cmd_qa_summarize(settings: Settings, args: argparse.Namespace) -> int:
+    import re
+    from pathlib import Path
+
+    from pydantic import ValidationError
+
+    from commerceflow.llm.base import LLMError, LLMInvalidOutput, LLMTransientError
+    from commerceflow.llm.factory import build_provider
+    from commerceflow.qa.summarize import summarize_file
+
+    provider = None
+    if args.live:
+        if settings.llm_provider == "fake":
+            print("Canlı özet için bir model sağlayıcısı yapılandır.")
+            return 2
+        try:
+            provider = build_provider(settings)
+        except RuntimeError as exc:
+            print(f"QA özet sağlayıcısı yapılandırılamadı: {exc}")
+            return 2
+
+    try:
+        summary = summarize_file(Path(args.report), provider=provider)
+    except (OSError, ValidationError, LLMInvalidOutput):
+        print("QA raporu okunamadı veya özet doğrulanamadı.")
+        return 2
+    except (LLMError, LLMTransientError) as exc:
+        status = re.match(r"HTTP (\d{3})\b", str(exc))
+        code = f"HTTP {status.group(1)}" if status else type(exc).__name__
+        print(f"QA özeti durdu ({code}).")
+        return 2
+    print(summary.model_dump_json(indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
@@ -380,6 +422,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--order", type=int, required=True)
     p.add_argument("--scope", choices=["orders:read", "shipments:read"], action="append", default=[])
     p.set_defaults(func=cmd_ask)
+    qa = sub.add_parser("qa", help="run storefront quality checks")
+    qa_actions = qa.add_subparsers(dest="qa_command", required=True)
+    qa_run = qa_actions.add_parser("run", help="check the synthetic storefront with Chromium")
+    qa_run.add_argument("--bug", default="none", help="inject a synthetic storefront failure")
+    qa_run.set_defaults(func=cmd_qa_run)
+    qa_summary = qa_actions.add_parser("summarize", help="summarize a QA report")
+    qa_summary.add_argument("report", help="path to the QA report.json")
+    qa_summary.add_argument("--live", action="store_true", help="use the configured model provider (costs money)")
+    qa_summary.set_defaults(func=cmd_qa_summarize)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkout test mağazası</title>
+</head>
+<body>
+  <main>
+    <h1>CommerceFlow</h1>
+    <p data-testid="price"></p>
+    <button id="add" type="button"></button>
+    <button id="checkout" type="button" hidden></button>
+    <button id="place-order" type="button" hidden></button>
+    <p role="status"></p>
+  </main>
+  <script>
+    const markets = {
+      pl: ["pl-PL", "PLN", 49, "Dodaj do koszyka", "Przejdź do płatności", "Złóż zamówienie", "Zamówienie potwierdzone"],
+      de: ["de-DE", "EUR", 12.9, "In den Warenkorb", "Zur Kasse", "Bestellen", "Bestellung bestätigt"],
+      tr: ["tr-TR", "TRY", 449.9, "Sepete ekle", "Ödemeye geç", "Sipariş ver", "Sipariş onaylandı"],
+    };
+    const query = new URLSearchParams(location.search);
+    const market = query.get("market") ?? "tr";
+    const [locale, currency, amount, addText, checkoutText, submitText, confirmation] =
+      Object.hasOwn(markets, market) ? markets[market] : markets.tr;
+
+    document.documentElement.lang = locale;
+    const displayCurrency = query.get("bug") === "currency" && market === "de" ? "USD" : currency;
+    document.querySelector('[data-testid="price"]').textContent =
+      new Intl.NumberFormat(locale, { style: "currency", currency: displayCurrency }).format(amount);
+
+    const add = document.querySelector("#add");
+    const checkout = document.querySelector("#checkout");
+    const submit = document.querySelector("#place-order");
+    add.textContent = query.get("bug") === "translation" && market === "tr" ? "Add to cart" : addText;
+    checkout.textContent = checkoutText;
+    submit.textContent = submitText;
+
+    add.addEventListener("click", () => {
+      add.hidden = true;
+      checkout.hidden = false;
+    });
+    checkout.addEventListener("click", () => {
+      checkout.hidden = true;
+      submit.hidden = false;
+    });
+    submit.addEventListener("click", async () => {
+      submit.disabled = true;
+      if (query.get("bug") === "checkout") throw new Error("Checkout script failed");
+
+      const shippingUrl = query.get("bug") === "api"
+        ? "/api/shipping-rates?fail=1"
+        : "/api/shipping-rates";
+      const response = await fetch(shippingUrl);
+      if (!response.ok) {
+        console.error("Shipping rates unavailable");
+        submit.disabled = false;
+        return;
+      }
+
+      submit.hidden = true;
+      document.querySelector('[role="status"]').textContent = confirmation;
+    });
+  </script>
+</body>
+</html>

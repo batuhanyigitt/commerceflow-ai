@@ -30,5 +30,7 @@ jobs:
       - run: ruff check .
       - run: mypy src
       - run: python -m commerceflow.cli migrate
+      - run: python -m playwright install --with-deps chromium
       - run: python -m pytest
       - run: make eval
+      - run: make qa
