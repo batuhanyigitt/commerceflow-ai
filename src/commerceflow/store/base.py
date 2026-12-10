@@ -109,7 +109,25 @@ class LLMCallRecord:
     created_at: datetime | None = None
 
 
+@dataclass
+class TicketRecord:
+    id: int
+    subject: str
+    body: str
+    order_external_id: int | None
+    status: str = "new"
+    triage: dict[str, Any] | None = None
+    triage_error: str | None = None
+
+
 class Store(Protocol):
+    def add_ticket(self, subject: str, body: str, order_external_id: int | None = None) -> int: ...
+
+    def get_ticket(self, ticket_id: int) -> TicketRecord | None: ...
+
+    def set_ticket_triage(self, ticket_id: int, status: str, result: dict[str, Any] | None = None,
+                          error: str | None = None) -> None: ...
+
     def ping(self) -> bool: ...
 
     # --- events + orders --------------------------------------------------------------------

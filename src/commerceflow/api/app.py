@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
@@ -14,6 +15,7 @@ from commerceflow import __version__
 from commerceflow.config import Settings, load_dotenv
 from commerceflow.pipeline import IngestStatus, ingest_woocommerce_webhook
 from commerceflow.store.base import Store
+from commerceflow.triage.service import TicketIn
 
 log = logging.getLogger("commerceflow.api")
 
@@ -88,6 +90,18 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         if result.event_id:
             content["event_id"] = result.event_id
         return JSONResponse(content, status_code=STATUS_CODES[result.status])
+
+    @app.post("/tickets", status_code=202)
+    def create_ticket(ticket: TicketIn, request: Request) -> dict[str, object]:
+        if not settings.tickets_api_key or settings.llm_provider == "fake":
+            raise HTTPException(status_code=503, detail="Ticket triage unavailable")
+        supplied = request.headers.get("authorization", "")
+        expected = f"Bearer {settings.tickets_api_key}"
+        if not hmac.compare_digest(supplied.encode(), expected.encode()):
+            raise HTTPException(status_code=401, detail="Invalid ticket credentials",
+                                headers={"WWW-Authenticate": "Bearer"})
+        ticket_id = request.app.state.store.add_ticket(ticket.subject, ticket.body, ticket.order_id)
+        return {"ticket_id": ticket_id, "status": "new"}
 
     return app
 

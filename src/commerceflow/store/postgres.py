@@ -26,6 +26,7 @@ from commerceflow.store.base import (
     NewJob,
     ReviewRecord,
     StoredOrder,
+    TicketRecord,
 )
 
 INSERT_EVENT = """
@@ -102,6 +103,23 @@ RETURNING id
 """
 
 # --- jobs --------------------------------------------------------------------------------------
+
+INSERT_TICKET = """
+INSERT INTO tickets (subject, body, order_external_id)
+VALUES (%(subject)s, %(body)s, %(order_external_id)s)
+RETURNING id
+"""
+
+SELECT_TICKET = """
+SELECT id, subject, body, order_external_id, status, triage, triage_error
+FROM tickets WHERE id = %(id)s
+"""
+
+SET_TICKET_TRIAGE = """
+UPDATE tickets
+SET status = %(status)s, triage = %(triage)s, triage_error = %(error)s, updated_at = now()
+WHERE id = %(id)s AND status = 'new'
+"""
 
 INSERT_JOB = """
 INSERT INTO jobs (kind, payload, dedupe_key, max_attempts, run_after)
@@ -306,6 +324,36 @@ class PostgresStore:
     def _job_params(job: NewJob, run_after: datetime | None) -> dict[str, Any]:
         return {"kind": job.kind, "payload": Jsonb(job.payload), "dedupe_key": job.dedupe_key,
                 "max_attempts": job.max_attempts, "run_after": run_after}
+
+    def add_ticket(self, subject: str, body: str, order_external_id: int | None = None) -> int:
+        with self.pool.connection() as conn, conn.transaction():
+            row = conn.execute(INSERT_TICKET, {
+                "subject": subject,
+                "body": body,
+                "order_external_id": order_external_id,
+            }).fetchone()
+            if row is None:
+                raise RuntimeError("ticket insert did not return an ID")
+            ticket_id = int(row["id"])
+            job = NewJob("triage_ticket", {"ticket_id": ticket_id}, dedupe_key=f"triage_ticket:{ticket_id}")
+            if conn.execute(INSERT_JOB, self._job_params(job, None)).fetchone() is None:
+                raise RuntimeError("ticket triage job was not enqueued")
+        return ticket_id
+
+    def get_ticket(self, ticket_id: int) -> TicketRecord | None:
+        with self.pool.connection() as conn:
+            row = conn.execute(SELECT_TICKET, {"id": ticket_id}).fetchone()
+        return TicketRecord(**row) if row else None
+
+    def set_ticket_triage(self, ticket_id: int, status: str, result: dict[str, Any] | None = None,
+                          error: str | None = None) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(SET_TICKET_TRIAGE, {
+                "id": ticket_id,
+                "status": status,
+                "triage": Jsonb(result) if result is not None else None,
+                "error": error,
+            })
 
     def enqueue_job(self, job: NewJob, run_after: datetime | None = None) -> int | None:
         with self.pool.connection() as conn:

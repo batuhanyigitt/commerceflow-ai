@@ -24,6 +24,7 @@ from commerceflow.llm.redact import PIILeakError
 from commerceflow.review.service import PROMPT_VERSION, ReviewService
 from commerceflow.security.webhook import verify
 from commerceflow.store.base import EventRecord, NewJob, Store
+from commerceflow.triage.service import TRIAGE_PROMPT_VERSION, TicketIn, TriageService, draft_warnings
 
 log = logging.getLogger("commerceflow.pipeline")
 
@@ -194,6 +195,30 @@ def _job_int(payload: dict[str, Any], key: str) -> int:
         raise PermanentError(f"bad job payload: {exc!r}") from exc
 
 
+def run_triage(store: Store, service: TriageService, ticket_id: int) -> None:
+    ticket = store.get_ticket(ticket_id)
+    if ticket is None:
+        raise PermanentError(f"ticket {ticket_id} not found")
+    if ticket.status != "new":
+        return
+
+    try:
+        triage = service.triage(TicketIn(
+            subject=ticket.subject, body=ticket.body, order_id=ticket.order_external_id,
+        ))
+    except (LLMRefusal, LLMInvalidOutput) as exc:
+        store.set_ticket_triage(ticket_id, "failed", error=type(exc).__name__)
+        return
+
+    store.set_ticket_triage(ticket_id, "triaged", {
+        **triage.model_dump(),
+        "warnings": draft_warnings(triage),
+        "prompt_version": TRIAGE_PROMPT_VERSION,
+        "provider": service.provider.name,
+        "model": service.provider.model,
+    })
+
+
 def build_handlers(store: Store, rule_config: RuleConfig | None = None, *,
                    provider: LLMProvider | None = None) -> dict[str, Handler]:
     """provider=None: rules only. No AI jobs are queued, so none can fail for lack of a handler."""
@@ -209,4 +234,10 @@ def build_handlers(store: Store, rule_config: RuleConfig | None = None, *,
             run_ai_review(store, service, _job_int(payload, "review_id"))
 
         handlers["ai_review"] = handle_ai_review
+        triage_service = TriageService(provider)
+
+        def handle_triage(payload: dict[str, Any]) -> None:
+            run_triage(store, triage_service, _job_int(payload, "ticket_id"))
+
+        handlers["triage_ticket"] = handle_triage
     return handlers

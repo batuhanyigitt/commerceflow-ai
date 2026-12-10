@@ -37,6 +37,7 @@ class Settings(BaseModel):
     woo_auth_password: str = ""
     woo_timeout_s: float = 10.0
     woo_webhook_secret: str = ""
+    tickets_api_key: str = ""
 
     # LLM
     llm_provider: str = "fake"            # fake | openai | anthropic | ollama

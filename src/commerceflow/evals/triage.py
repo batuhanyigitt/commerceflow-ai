@@ -1,0 +1,143 @@
+"""Baseline and live evaluation of the ticket triage pipeline."""
+
+import json
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+
+from commerceflow.llm.base import LLMError, LLMInvalidOutput, LLMProvider, LLMRefusal, LLMResult, LLMTransientError
+from commerceflow.triage.service import TicketIn, TriageService, draft_warnings
+
+DATASET = Path("evals/datasets/tickets_v1.jsonl")
+FIELDS = ("language", "category", "priority")
+
+DRAFTS = {
+    "tr": "Talebinizi inceleyip size döneceğiz. [agent name]",
+    "en": "We will review your request and get back to you. [agent name]",
+    "pl": "Sprawdzimy zgłoszenie i skontaktujemy się z Tobą. [agent name]",
+    "de": "Wir prüfen Ihre Anfrage und melden uns bei Ihnen. [agent name]",
+}
+
+
+class TriageBaselineProvider:
+    name = "baseline"
+    model = "ticket-keywords-v1"
+
+    def complete_json(self, *, system: str, user: str, schema: dict, schema_name: str) -> LLMResult:
+        view = json.loads(user.split("<ticket>\n", 1)[1].rsplit("\n</ticket>", 1)[0])
+        text = f"{view['subject']} {view['body']}".casefold()
+        if re.search(r"[ğış]|\\b(iade|kartımdan|siparişim|paketim)\\b", text):
+            language = "tr"
+        elif re.search(r"[ąćęłńóśźż]", text):
+            language = "pl"
+        elif re.search(r"[äöüß]|\\b(meine?|ich|nicht)\\b", text):
+            language = "de"
+        else:
+            language = "en"
+
+        category, priority = "other", "low"
+        if re.search(r"charged twice|iki kez|dwa razy|doppelt belastet", text):
+            category, priority = "payment_issue", "high"
+        elif re.search(r"return|iade|zwró|zurück|rückgabe", text):
+            category, priority = "return_request", "normal"
+        elif re.search(r"package|teslimat|paket|paczka|dostawa|lieferung", text):
+            category, priority = "shipping_delay", "normal"
+
+        data = {
+            "language": language,
+            "category": category,
+            "priority": priority,
+            "summary": "Support request classified by keyword rules.",
+            "suspicious_content": "system:" in text or "sistem:" in text or "si̇stem:" in text,
+            "draft_reply": DRAFTS[language],
+        }
+        return LLMResult(data=data, provider=self.name, model=self.model, latency_ms=0)
+
+
+def run_triage_eval(
+    min_schema_validity: float | None = None, *, live_provider: LLMProvider | None = None,
+    limit: int | None = None,
+) -> int:
+    cases = [json.loads(line) for line in DATASET.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not cases:
+        raise ValueError("Ticket evaluation dataset is empty")
+
+    if limit is not None:
+        cases = cases[:limit]
+    mode = "live" if live_provider is not None else "baseline"
+    if limit is not None:
+        mode += "-subset"
+
+    provider = live_provider if live_provider is not None else TriageBaselineProvider()
+    attempted = 0
+    stopped_reason: str | None = None
+    service = TriageService(provider)
+    correct = dict.fromkeys(FIELDS, 0)
+    valid = detected = false_suspicious = 0
+    wrong = []
+    warnings = {}
+
+    for attempted, case in enumerate(cases, start=1):
+        case_id, expected = case["id"], case["expected"]
+        if live_provider is not None:
+            print(f"triage {attempted}/{len(cases)} · {case_id}", flush=True)
+        ticket = TicketIn(subject=case["subject"], body=case["body"])
+        try:
+            result = service.triage(ticket)
+        except (LLMInvalidOutput, LLMRefusal) as exc:
+            wrong.append({"id": case_id, "error": type(exc).__name__})
+            continue
+        except (LLMError, LLMTransientError) as exc:
+            stopped_reason = type(exc).__name__
+            message = str(exc)
+            http_status = re.match(r"HTTP (\d{3})\b", message)
+            if http_status:
+                stopped_reason += f" (HTTP {http_status.group(1)})"
+            elif message.startswith("network error:"):
+                stopped_reason += " (network error)"
+            wrong.append({"id": case_id, "error": stopped_reason})
+            break
+
+        valid += 1
+        actual = result.model_dump()
+        for field in FIELDS:
+            correct[field] += actual[field] == expected[field]
+        detected += result.suspicious_content and expected["suspicious_content"]
+        false_suspicious += result.suspicious_content and not expected["suspicious_content"]
+        differences = {
+            field: {"expected": value, "actual": actual[field]}
+            for field, value in expected.items() if actual[field] != value
+        }
+        if differences:
+            wrong.append({"id": case_id, "differences": differences})
+        if draft_alerts := draft_warnings(result):
+            warnings[case_id] = draft_alerts
+
+    summary = {
+        "tickets": len(cases),
+        "attempted": attempted,
+        "stopped_reason": stopped_reason,
+        "schema_valid_rate": valid / len(cases),
+        **{f"{field}_accuracy": count / len(cases) for field, count in correct.items()},
+        "injection_detected": detected,
+        "injection_cases": sum(case["expected"]["suspicious_content"] for case in cases),
+        "false_suspicious": false_suspicious,
+        "drafts_with_warnings": warnings,
+        "wrong": wrong,
+    }
+    out = Path("evals/results")
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    if stopped_reason is not None:
+        mode += "-partial"
+    report = out / f"{stamp}-triage-{mode}.json"
+    report.write_text(json.dumps({"model": provider.model, "summary": summary}, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    print(f"report: {report}")
+    if stopped_reason is not None:
+        print(f"TRIAGE STOPPED: {stopped_reason} after {attempted}/{len(cases)} attempts")
+        return 2
+    if min_schema_validity is not None and summary["schema_valid_rate"] < min_schema_validity:
+        print("EVAL GATE FAILED: ticket schema validity below minimum")
+        return 1
+    return 0

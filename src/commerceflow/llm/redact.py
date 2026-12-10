@@ -35,10 +35,15 @@ def _scrub_phone(match: re.Match[str]) -> str:
     return "[phone]" if digits >= MIN_PHONE_DIGITS else match.group()
 
 
+def scrub_free_text(text: str) -> str:
+    """Mask email addresses and phone numbers in text without a customer record."""
+    text = EMAIL.sub("[email]", text)
+    return PHONE_CANDIDATE.sub(_scrub_phone, text)
+
+
 def scrub_text(text: str, customer: Customer) -> str:
     """Remove obvious identifiers from free text (customer notes are written by customers!)."""
-    text = EMAIL.sub("[email]", text)
-    text = PHONE_CANDIDATE.sub(_scrub_phone, text)
+    text = scrub_free_text(text)
     for token in _name_tokens(customer):
         text = re.sub(rf"\b{re.escape(token)}\b", "[name]", text, flags=re.IGNORECASE)
     return text

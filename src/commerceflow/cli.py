@@ -206,6 +206,29 @@ def cmd_eval(settings: Settings, args: argparse.Namespace) -> int:
     from commerceflow.llm.factory import build_provider
     from commerceflow.llm.metering import Pricing
 
+    if args.suite == "triage":
+        from commerceflow.evals.triage import run_triage_eval
+
+        if (
+            args.repeat != 1
+            or args.order
+            or args.min_rules_accuracy is not None
+            or args.min_action_accuracy is not None
+        ):
+            print("triage supports --live, --limit and --min-schema-validity")
+            return 2
+        if args.limit is not None and args.limit < 1:
+            print("--limit must be 1 or more")
+            return 2
+        if args.live and settings.llm_provider == "fake":
+            print("--live needs a configured LLM provider")
+            return 2
+        return run_triage_eval(
+            args.min_schema_validity,
+            live_provider=build_provider(settings) if args.live else None,
+            limit=args.limit,
+        )
+
     if args.repeat < 1:
         print("--repeat must be 1 or more")
         return 2
@@ -261,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--retry-failed", action="store_true", help="also re-queue reviews whose AI step failed")
     p.set_defaults(func=cmd_ai_review)
     p = sub.add_parser("eval", help="run an eval suite and write a report to evals/results/")
-    p.add_argument("suite", choices=["orders"])
+    p.add_argument("suite", choices=["orders", "triage"])
     p.add_argument("--live", action="store_true", help="use the configured LLM provider (costs money)")
     p.add_argument("--repeat", type=int, default=1, help="run every flagged order N times")
     p.add_argument("--limit", type=int, default=None, help="only the first N flagged orders")

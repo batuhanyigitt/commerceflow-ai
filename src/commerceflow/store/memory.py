@@ -18,6 +18,7 @@ from commerceflow.store.base import (
     NewJob,
     ReviewRecord,
     StoredOrder,
+    TicketRecord,
 )
 
 
@@ -36,6 +37,8 @@ class InMemoryStore:
         self._dedupe: dict[str, int] = {}
         self._review_ids = itertools.count(1)
         self._job_ids = itertools.count(1)
+        self._ticket_ids = itertools.count(1)
+        self.tickets: dict[int, TicketRecord] = {}
         self._execution_ids = itertools.count(1)
         self.llm_calls: list[LLMCallRecord] = []
 
@@ -117,6 +120,26 @@ class InMemoryStore:
             return self.enqueue_job(job)
 
     # --- jobs ---------------------------------------------------------------------------------
+    def add_ticket(self, subject: str, body: str, order_external_id: int | None = None) -> int:
+        with self._lock:
+            ticket_id = next(self._ticket_ids)
+            job = NewJob("triage_ticket", {"ticket_id": ticket_id}, dedupe_key=f"triage_ticket:{ticket_id}")
+            if self.enqueue_job(job) is None:
+                raise RuntimeError("ticket triage job was not enqueued")
+            self.tickets[ticket_id] = TicketRecord(ticket_id, subject, body, order_external_id)
+            return ticket_id
+
+    def get_ticket(self, ticket_id: int) -> TicketRecord | None:
+        with self._lock:
+            return self.tickets.get(ticket_id)
+
+    def set_ticket_triage(self, ticket_id: int, status: str, result: dict[str, Any] | None = None,
+                          error: str | None = None) -> None:
+        with self._lock:
+            ticket = self.tickets[ticket_id]
+            if ticket.status == "new":
+                ticket.status, ticket.triage, ticket.triage_error = status, result, error
+
     def enqueue_job(self, job: NewJob, run_after: datetime | None = None) -> int | None:
         with self._lock:
             if job.dedupe_key and job.dedupe_key in self._dedupe:
