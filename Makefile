@@ -1,4 +1,4 @@
-.PHONY: install up down migrate api test lint test-db worker worker
+.PHONY: install up down migrate api test lint test-db worker eval eval-live
 
 install:  ## create venv and install the package with dev tools
 	python3.12 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
@@ -34,5 +34,8 @@ test-db:  ## DB tests on a separate *_test database (its tables get truncated)
 worker:  ## process the job queue (Ctrl+C stops after the current job)
 	python -m commerceflow.cli worker
 
-worker:  ## process the job queue (Ctrl+C stops after the current job)
-	python -m commerceflow.cli worker
+eval:  ## baseline eval: no API key, no cost (the same gate CI runs)
+	python -m commerceflow.cli eval orders --min-rules-accuracy 1.0 --min-schema-validity 1.0
+
+eval-live:  ## eval with the provider in .env (costs money)
+	python -m commerceflow.cli eval orders --live

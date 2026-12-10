@@ -31,3 +31,4 @@ jobs:
       - run: mypy src
       - run: python -m commerceflow.cli migrate
       - run: python -m pytest
+      - run: make eval

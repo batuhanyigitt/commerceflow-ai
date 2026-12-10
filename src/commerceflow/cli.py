@@ -188,6 +188,57 @@ def cmd_ai_review(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_mode(args: argparse.Namespace) -> str:
+    """Part of the report's file name: a 2-order trial must never be mistaken for the full run."""
+    mode = "live" if args.live else "baseline"
+    if args.order or args.limit is not None:
+        mode += "-subset"
+    if args.repeat > 1:
+        mode += f"-x{args.repeat}"
+    return mode
+
+
+def cmd_eval(settings: Settings, args: argparse.Namespace) -> int:
+    """Run an eval suite and write a report. Baseline by default (free, what CI runs); --live costs money."""
+    from commerceflow.evals.baselines import RiskBaselineProvider
+    from commerceflow.evals.orders import run_orders_eval, write_report
+    from commerceflow.llm.base import LLMError, LLMProvider
+    from commerceflow.llm.factory import build_provider
+    from commerceflow.llm.metering import Pricing
+
+    if args.repeat < 1:
+        print("--repeat must be 1 or more")
+        return 2
+    provider: LLMProvider
+    pricing: Pricing | None = None
+    if args.live:
+        if settings.llm_provider == "fake":
+            print("--live needs a real provider: set LLM_PROVIDER and LLM_MODEL in .env")
+            return 2
+        provider = build_provider(settings)
+        pricing = Pricing(settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
+    else:
+        provider = RiskBaselineProvider()
+    try:
+        report = run_orders_eval(provider, mode=_eval_mode(args), repeat=args.repeat,
+                                 limit=args.limit, orders=set(args.order or []), pricing=pricing)
+    except LLMError as exc:  # bad key, no credit, unknown model: nothing was measured
+        print(f"eval stopped, no report written: {type(exc).__name__}: {exc}")
+        return 2
+    json_path, md_path = write_report(report)
+    print(md_path.read_text(encoding="utf-8"))
+    print(f"report: {json_path}")
+
+    s = report["summary"]
+    gates = [("rules_accuracy", args.min_rules_accuracy), ("schema_valid_rate", args.min_schema_validity),
+             ("action_accuracy", args.min_action_accuracy)]
+    failed = [f"{name}={s[name]} < {minimum}" for name, minimum in gates if minimum is not None and s[name] < minimum]
+    if failed:
+        print("EVAL GATE FAILED: " + "; ".join(failed))
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
@@ -209,6 +260,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--all", action="store_true", help="every pending review without a suggestion")
     p.add_argument("--retry-failed", action="store_true", help="also re-queue reviews whose AI step failed")
     p.set_defaults(func=cmd_ai_review)
+    p = sub.add_parser("eval", help="run an eval suite and write a report to evals/results/")
+    p.add_argument("suite", choices=["orders"])
+    p.add_argument("--live", action="store_true", help="use the configured LLM provider (costs money)")
+    p.add_argument("--repeat", type=int, default=1, help="run every flagged order N times")
+    p.add_argument("--limit", type=int, default=None, help="only the first N flagged orders")
+    p.add_argument("--order", type=int, action="append", help="only this order id (repeatable)")
+    p.add_argument("--min-rules-accuracy", type=float, default=None)
+    p.add_argument("--min-schema-validity", type=float, default=None)
+    p.add_argument("--min-action-accuracy", type=float, default=None)
+    p.set_defaults(func=cmd_eval)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 
