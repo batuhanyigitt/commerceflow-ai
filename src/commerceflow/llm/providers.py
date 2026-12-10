@@ -24,6 +24,8 @@ from commerceflow.llm.base import (
     LLMResult,
     LLMTransientError,
 )
+from commerceflow.tools.assistant import ModelTurn, ToolCall, ToolExchange
+from commerceflow.tools.registry import ToolDefinition
 
 # OpenAI also answers 429 when the account is out of credit or over a spend limit. Waiting does not fix
 # those, so they are permanent errors, not rate limits. (A real rate limit has type "rate_limit_error".)
@@ -104,6 +106,87 @@ class OpenAIProvider:
         return LLMResult(data=_loads_object(message.get("content") or ""), provider=self.name,
                          model=str(data.get("model", self.model)), latency_ms=latency,
                          input_tokens=usage.get("prompt_tokens"), output_tokens=usage.get("completion_tokens"))
+
+
+    def next_turn(
+        self, *, system: str, question: str, tools: tuple[ToolDefinition, ...],
+        history: tuple[ToolExchange, ...],
+    ) -> ModelTurn:
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": question},
+        ]
+        for exchange in history:
+            messages.append({
+                "role": "assistant", "content": exchange.turn.text or None,
+                "tool_calls": [
+                    {
+                        "id": call.id, "type": "function",
+                        "function": {"name": call.name, "arguments": json.dumps(call.arguments)},
+                    }
+                    for call in exchange.turn.calls
+                ],
+            })
+            for call, result in zip(exchange.turn.calls, exchange.results, strict=True):
+                messages.append({
+                    "role": "tool", "tool_call_id": call.id,
+                    "content": json.dumps(result, ensure_ascii=False),
+                })
+
+        body: dict[str, Any] = {"model": self.model, "messages": messages}
+        if tools:
+            body["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name, "description": tool.description,
+                        "parameters": tool.parameters,
+                    },
+                }
+                for tool in tools
+            ]
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
+
+        data, _ = _post(self.transport, f"{self.base_url}/chat/completions", self._headers(), body, self.timeout)
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise LLMInvalidOutput("missing tool response choice")
+        choice = choices[0]
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise LLMInvalidOutput("missing tool response message")
+        if message.get("refusal"):
+            raise LLMRefusal("model refused the tool request")
+        if choice.get("finish_reason") in {"length", "content_filter"}:
+            raise LLMInvalidOutput("tool response was interrupted")
+
+        text = message.get("content")
+        raw_calls = message.get("tool_calls", [])
+        if (text is not None and not isinstance(text, str)) or not isinstance(raw_calls, list):
+            raise LLMInvalidOutput("malformed tool response message")
+
+        calls: list[ToolCall] = []
+        seen_ids: set[str] = set()
+        for raw in raw_calls:
+            if not isinstance(raw, dict) or raw.get("type") != "function":
+                raise LLMInvalidOutput("malformed function call")
+            call_id, function = raw.get("id"), raw.get("function")
+            if not isinstance(call_id, str) or not call_id or call_id in seen_ids or not isinstance(function, dict):
+                raise LLMInvalidOutput("malformed function call metadata")
+            name = function.get("name")
+            if not isinstance(name, str) or not name:
+                raise LLMInvalidOutput("missing function name")
+            raw_arguments = function.get("arguments")
+            try:
+                arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else None
+            except json.JSONDecodeError:
+                arguments = None
+            if not isinstance(arguments, dict):
+                arguments = {"_invalid_arguments": True}
+            calls.append(ToolCall(call_id, name, arguments))
+            seen_ids.add(call_id)
+        return ModelTurn(text=text or "", calls=tuple(calls))
 
 
 class AnthropicProvider:

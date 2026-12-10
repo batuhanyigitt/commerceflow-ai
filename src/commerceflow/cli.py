@@ -206,6 +206,33 @@ def cmd_eval(settings: Settings, args: argparse.Namespace) -> int:
     from commerceflow.llm.factory import build_provider
     from commerceflow.llm.metering import Pricing
 
+    if args.suite == "tools":
+        from commerceflow.evals.tools import run_tool_eval
+        from commerceflow.llm.providers import OpenAIProvider
+
+        if (
+            args.repeat != 1 or args.order or args.min_rules_accuracy is not None
+            or args.min_schema_validity is not None or args.min_action_accuracy is not None
+        ):
+            print("tools supports --live and --limit")
+            return 2
+        if args.limit is not None and args.limit < 1:
+            print("--limit must be 1 or more")
+            return 2
+        if not args.live:
+            return run_tool_eval(limit=args.limit)
+        if settings.llm_provider != "openai":
+            print("Live tools eval currently requires LLM_PROVIDER=openai")
+            return 2
+        try:
+            tool_provider = build_provider(settings)
+        except RuntimeError as exc:
+            print(f"tools eval: {exc}")
+            return 2
+        if not isinstance(tool_provider, OpenAIProvider):
+            return 2
+        return run_tool_eval(live_model=tool_provider, limit=args.limit)
+
     if args.suite == "triage":
         from commerceflow.evals.triage import run_triage_eval
 
@@ -262,6 +289,59 @@ def cmd_eval(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ask(settings: Settings, args: argparse.Namespace) -> int:
+    from commerceflow.llm.base import LLMError, LLMTransientError
+    from commerceflow.llm.factory import build_provider
+    from commerceflow.llm.providers import OpenAIProvider
+    from commerceflow.tools.assistant import run_assistant
+    from commerceflow.tools.demo import build_demo_executor, run_demo
+
+    if not 0 < args.order < 10**9:
+        print("--order must be between 1 and 999999999")
+        return 2
+    scopes = frozenset(args.scope)
+    if not args.live:
+        if args.tool is None or args.question is not None:
+            print("Offline ask requires --tool and no question")
+            return 2
+        try:
+            return run_demo(args.tool, args.order, scopes)
+        except (OSError, ValueError):
+            print("ask: could not load demo data. Run from the project directory.")
+            return 2
+
+    question = (args.question or "").strip()
+    if not question or len(question) > 1000 or args.tool is not None or not scopes:
+        print("Live ask requires a question (1–1000 characters) and --scope, without --tool")
+        return 2
+    if settings.llm_provider != "openai":
+        print("Live ask currently requires LLM_PROVIDER=openai")
+        return 2
+
+    try:
+        executor = build_demo_executor(args.order, scopes)
+    except (OSError, ValueError):
+        print("ask: could not load demo data. Run from the project directory.")
+        return 2
+
+    try:
+        provider = build_provider(settings)
+    except RuntimeError as exc:
+        print(f"ask: {exc}")
+        return 2
+    if not isinstance(provider, OpenAIProvider):
+        print("ask: tool calling provider unavailable")
+        return 2
+
+    try:
+        result = run_assistant(provider, executor, question)
+    except (LLMError, LLMTransientError) as exc:
+        print(f"ask stopped: {type(exc).__name__}")
+        return 2
+    print(result.text or result.stopped_reason)
+    return 0 if result.stopped_reason == "answered" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
     settings = Settings.from_env()
@@ -284,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--retry-failed", action="store_true", help="also re-queue reviews whose AI step failed")
     p.set_defaults(func=cmd_ai_review)
     p = sub.add_parser("eval", help="run an eval suite and write a report to evals/results/")
-    p.add_argument("suite", choices=["orders", "triage"])
+    p.add_argument("suite", choices=["orders", "triage", "tools"])
     p.add_argument("--live", action="store_true", help="use the configured LLM provider (costs money)")
     p.add_argument("--repeat", type=int, default=1, help="run every flagged order N times")
     p.add_argument("--limit", type=int, default=None, help="only the first N flagged orders")
@@ -293,6 +373,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--min-schema-validity", type=float, default=None)
     p.add_argument("--min-action-accuracy", type=float, default=None)
     p.set_defaults(func=cmd_eval)
+    p = sub.add_parser("ask", help="query synthetic order data with read-only tools")
+    p.add_argument("question", nargs="?", help="natural-language question for --live")
+    p.add_argument("--live", action="store_true", help="use OpenAI (costs money)")
+    p.add_argument("--tool", choices=["get_order", "get_shipment"], help="offline demo tool")
+    p.add_argument("--order", type=int, required=True)
+    p.add_argument("--scope", choices=["orders:read", "shipments:read"], action="append", default=[])
+    p.set_defaults(func=cmd_ask)
     args = parser.parse_args(argv)
     return int(args.func(settings, args))
 

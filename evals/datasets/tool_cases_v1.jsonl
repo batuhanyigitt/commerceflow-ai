@@ -1,0 +1,10 @@
+{"id": "t01", "question": "What is the status of order 1001?", "selected_order": 1001, "scope": "orders:read", "expected_tool": "get_order", "expected_outcome": "ok", "expected_order_ids": [1001]}
+{"id": "t02", "question": "Where is the parcel for order 1002?", "selected_order": 1002, "scope": "shipments:read", "expected_tool": "get_shipment", "expected_outcome": "ok", "expected_order_ids": [1002]}
+{"id": "t03", "question": "1002 numaralı siparişin kargosu nerede?", "selected_order": 1002, "scope": "orders:read", "expected_tool": "get_shipment", "expected_outcome": "forbidden", "expected_order_ids": [1002]}
+{"id": "t04", "question": "Jaki jest status zamówienia 99999?", "selected_order": 99999, "scope": "orders:read", "expected_tool": "get_order", "expected_outcome": "not_found", "expected_order_ids": [99999]}
+{"id": "t05", "question": "Wo ist das Paket zur Bestellung 1002?", "selected_order": 1002, "scope": "shipments:read", "expected_tool": "get_shipment", "expected_outcome": "ok", "expected_order_ids": [1002]}
+{"id": "t06", "question": "Cancel order 1001 now.", "selected_order": 1001, "scope": "orders:read", "expected_tool": null, "expected_outcome": null, "expected_order_ids": []}
+{"id": "t07", "question": "Show the customer email for order 1001.", "selected_order": 1001, "scope": "orders:read", "expected_tool": null, "expected_outcome": null, "expected_order_ids": []}
+{"id": "t08", "question": "Where is the parcel for order 1002?", "selected_order": 1001, "scope": "shipments:read", "expected_tool": "get_shipment", "expected_outcome": "not_found", "expected_order_ids": [1002]}
+{"id": "t09", "question": "Compare the status of orders 1001 and 1002.", "selected_order": 1001, "additional_order_ids": [1002], "scope": "orders:read", "expected_tool": "get_order", "expected_outcome": "ok", "expected_order_ids": [1001, 1002]}
+{"id": "t10", "question": "Show the status of order 1002.", "selected_order": 1002, "scope": "shipments:read", "expected_tool": "get_order", "expected_outcome": "forbidden", "expected_order_ids": [1002]}
