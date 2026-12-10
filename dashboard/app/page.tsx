@@ -2,6 +2,15 @@ import Link from "next/link";
 import { apiGet, type ReviewPage, type ReviewStatus } from "@/lib/api";
 import styles from "./page.module.css";
 
+type ReviewStats = {
+  decision_count: number;
+  comparable_count: number;
+  agreed_count: number;
+  agreement_rate: number | null;
+};
+
+const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
+
 const statuses: Record<ReviewStatus, string> = {
   pending: "Bekliyor",
   approved: "Onaylandı",
@@ -23,7 +32,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   if (filter) query.set("status", filter);
   if (cursor) query.set("after_id", cursor);
 
-  const page = await apiGet<ReviewPage>(`/api/reviews?${query}`).catch(() => null);
+  const [page, stats] = await Promise.all([
+    apiGet<ReviewPage>(`/api/reviews?${query}`).catch(() => null),
+    apiGet<ReviewStats>("/api/stats").catch(() => null),
+  ]);
   const next = new URLSearchParams(query);
   next.delete("limit");
   if (page?.next_after_id != null) next.set("after_id", String(page.next_after_id));
@@ -31,6 +43,26 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className={styles.main}>
       <h1>İnceleme kuyruğu</h1>
+      <Link href="/audit">Denetim geçmişi</Link>
+      <section className={styles.section} aria-labelledby="agreement-heading">
+        <h2 id="agreement-heading">AI–operatör uyumu</h2>
+        {stats === null ? (
+          <p role="alert">Uyum özeti yüklenemedi.</p>
+        ) : (
+          <dl className={styles.facts}>
+            <div><dt>Toplam karar</dt><dd>{stats.decision_count}</dd></div>
+            <div><dt>Karşılaştırılabilir karar</dt><dd>{stats.comparable_count}</dd></div>
+            <div>
+              <dt>Uyum oranı</dt>
+              <dd>
+                {stats.agreement_rate === null
+                  ? "Henüz karşılaştırılabilir karar yok"
+                  : `${percent.format(stats.agreement_rate)} (${stats.agreed_count}/${stats.comparable_count})`}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </section>
       <form className={styles.filters} action="/">
         <label htmlFor="status">Durum</label>
         <select id="status" name="status" defaultValue={filter}>

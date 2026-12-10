@@ -209,6 +209,39 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
 
         return JSONResponse({"review_id": review.id, "status": review.status}, headers=headers)
 
+    @app.get("/api/audit")
+    def list_dashboard_audit(
+        request: Request,
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+        before_id: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    ) -> dict[str, object]:
+        require_dashboard(request)
+        list_audit = getattr(request.app.state.store, "list_review_audit", None)
+        if not callable(list_audit):
+            raise HTTPException(status_code=503, detail="Audit history unavailable")
+
+        rows = list_audit(before_id=before_id, limit=limit + 1)
+        items = rows[:limit]
+        return {
+            "items": items,
+            "next_before_id": items[-1]["id"] if len(rows) > limit else None,
+        }
+
+    @app.get("/api/stats")
+    def get_dashboard_stats(request: Request) -> dict[str, object]:
+        require_dashboard(request)
+        get_counts = getattr(request.app.state.store, "review_agreement_counts", None)
+        if not callable(get_counts):
+            raise HTTPException(status_code=503, detail="Review statistics unavailable")
+
+        decisions, comparable, agreed = get_counts()
+        return {
+            "decision_count": decisions,
+            "comparable_count": comparable,
+            "agreed_count": agreed,
+            "agreement_rate": agreed / comparable if comparable else None,
+        }
+
     return app
 
 

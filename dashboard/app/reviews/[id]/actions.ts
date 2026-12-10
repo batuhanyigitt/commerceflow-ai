@@ -43,6 +43,7 @@ export async function saveReviewDecision(
   if (!response.ok) return { error: "Karar doğrulanamadı. Tekrar göndermeden önce sayfayı yenile." };
 
   revalidatePath("/");
+  revalidatePath("/audit");
   revalidatePath(`/reviews/${id}`);
   redirect(`/reviews/${id}`);
 }

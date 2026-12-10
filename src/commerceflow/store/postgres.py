@@ -102,6 +102,27 @@ INSERT INTO audit_log (actor, action, entity_type, entity_id, details, correlati
 VALUES (%(actor)s, %(action)s, 'review', %(entity_id)s, %(details)s, %(correlation_id)s)
 """
 
+LIST_REVIEW_AUDIT = """
+SELECT id, actor, action, entity_id, correlation_id, created_at,
+       details -> 'order_id' AS order_id,
+       details -> 'ai_suggestion' AS ai_suggestion,
+       details -> 'ai_agreed' AS ai_agreed
+FROM audit_log
+WHERE entity_type = 'review'
+  AND action IN ('review.approved', 'review.rejected')
+  AND (%(before_id)s::bigint IS NULL OR id < %(before_id)s)
+ORDER BY id DESC
+LIMIT %(limit)s
+"""
+
+REVIEW_AGREEMENT_STATS = """
+SELECT count(*) AS decision_count,
+       count(*) FILTER (WHERE jsonb_typeof(details -> 'ai_agreed') = 'boolean') AS comparable_count,
+       count(*) FILTER (WHERE details -> 'ai_agreed' = 'true'::jsonb) AS agreed_count
+FROM audit_log
+WHERE entity_type = 'review' AND action IN ('review.approved', 'review.rejected')
+"""
+
 SET_REVIEW_AI = """
 UPDATE reviews SET ai_status = %(ai_status)s, ai_result = %(ai_result)s, ai_error = %(ai_error)s, updated_at = now()
 WHERE id = %(id)s
@@ -359,6 +380,19 @@ class PostgresStore:
             })
 
         return review
+
+    def list_review_audit(self, *, before_id: int | None, limit: int) -> list[dict[str, Any]]:
+        with self.pool.connection() as conn:
+            return conn.execute(
+                LIST_REVIEW_AUDIT, {"before_id": before_id, "limit": limit},
+            ).fetchall()
+
+    def review_agreement_counts(self) -> tuple[int, int, int]:
+        with self.pool.connection() as conn:
+            row = conn.execute(REVIEW_AGREEMENT_STATS).fetchone()
+        if row is None:
+            raise RuntimeError("review agreement query returned no result")
+        return int(row["decision_count"]), int(row["comparable_count"]), int(row["agreed_count"])
 
     def set_review_ai(self, review_id: int, ai_status: str, ai_result: dict[str, Any] | None = None,
                       ai_error: str | None = None) -> None:
