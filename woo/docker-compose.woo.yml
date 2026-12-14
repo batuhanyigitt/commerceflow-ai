@@ -1,5 +1,5 @@
 # WooCommerce sandbox (alternative to LocalWP).
-#   docker compose -f woo/docker-compose.woo.yml up -d
+#   make woo-up
 #   open http://localhost:8080 -> install WordPress -> Plugins -> install & activate WooCommerce
 #
 # WP_ENVIRONMENT_TYPE=local lets WordPress application passwords work over plain HTTP.
@@ -10,8 +10,8 @@ services:
     environment:
       MARIADB_DATABASE: wordpress
       MARIADB_USER: wp
-      MARIADB_PASSWORD: wp
-      MARIADB_ROOT_PASSWORD: root
+      MARIADB_PASSWORD: ${WOO_DB_PASSWORD:?run make setup}
+      MARIADB_ROOT_PASSWORD: ${WOO_DB_ROOT_PASSWORD:?run make setup}
     volumes:
       - woo_db:/var/lib/mysql
 
@@ -24,7 +24,7 @@ services:
     environment:
       WORDPRESS_DB_HOST: woo-db
       WORDPRESS_DB_USER: wp
-      WORDPRESS_DB_PASSWORD: wp
+      WORDPRESS_DB_PASSWORD: ${WOO_DB_PASSWORD:?run make setup}
       WORDPRESS_DB_NAME: wordpress
       WORDPRESS_CONFIG_EXTRA: |
         define('WP_ENVIRONMENT_TYPE', 'local');

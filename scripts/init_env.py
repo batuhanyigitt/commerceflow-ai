@@ -13,6 +13,7 @@ import os
 import secrets
 import sys
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV, EXAMPLE = ROOT / ".env", ROOT / ".env.example"
@@ -20,9 +21,28 @@ SECRETS = ("WOO_WEBHOOK_SECRET", "TICKETS_API_KEY", "DASHBOARD_API_KEY", "DASHBO
 DEFAULTS = {"DASHBOARD_OPERATOR_USER": "operator"}
 
 
-def complete(lines: list[str]) -> tuple[list[str], list[str]]:
+def local_database_defaults(lines: list[str]) -> dict[str, str]:
+    values = {}
+    for line in lines:
+        key, sep, value = line.partition("=")
+        if sep:
+            values[key.strip()] = value.strip().strip("'\"")
+    dsn = urlsplit(values.get("DATABASE_URL", ""))
+    password = values.get("COMMERCEFLOW_DB_PASSWORD")
+    if not password and dsn.hostname in {"localhost", "127.0.0.1"} and dsn.username == "commerceflow":
+        password = unquote(dsn.password or "")
+    password = password or secrets.token_urlsafe(24)
+    return {
+        "COMMERCEFLOW_DB_PASSWORD": password,
+        "DATABASE_URL": f"postgresql://commerceflow:{quote(password, safe='')}@localhost:5432/commerceflow",
+        "WOO_DB_PASSWORD": secrets.token_urlsafe(24),
+        "WOO_DB_ROOT_PASSWORD": secrets.token_urlsafe(24),
+    }
+
+
+def complete(lines: list[str], database_defaults: dict[str, str] | None = None) -> tuple[list[str], list[str]]:
     """Fill empty secrets and defaults in place; append the missing ones. Returns (lines, names filled)."""
-    wanted = {**{name: None for name in SECRETS}, **DEFAULTS}
+    wanted = {**{name: None for name in SECRETS}, **DEFAULTS, **(database_defaults or {})}
     filled, seen, out = [], set(), []
     for line in lines:
         name, sep, value = line.partition("=")
@@ -49,7 +69,7 @@ def main() -> int:
         print(".env.example not found: run this from a checkout of the repository", file=sys.stderr)
         return 1
     source = (EXAMPLE if created else ENV).read_text(encoding="utf-8").splitlines()
-    lines, filled = complete(source)
+    lines, filled = complete(source, local_database_defaults(source))
     if not filled and not created:
         print(".env is complete: nothing changed")
         return 0

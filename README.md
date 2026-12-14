@@ -285,6 +285,11 @@ cost. Open http://localhost:3000 and sign in with `DASHBOARD_OPERATOR_USER` / `D
 from `.env`. To use a real model, set `LLM_PROVIDER`, `LLM_MODEL` and its key in `.env` and run
 `COMPOSE_LLM_PROVIDER=openai docker compose up -d`. The stack's ports listen on `127.0.0.1` only.
 
+On an existing PostgreSQL volume, keep its current password in `COMMERCEFLOW_DB_PASSWORD`. Setup carries
+it forward from a local CommerceFlow `DATABASE_URL` when available. For an existing WooCommerce
+sandbox, set `WOO_DB_PASSWORD` and `WOO_DB_ROOT_PASSWORD` to the passwords already used by the volume
+before running `make woo-up`. Environment changes leave the passwords in an existing volume intact.
+
 **Development setup** (Python 3.12):
 
 ```bash

@@ -3,6 +3,7 @@
 import importlib.util
 import stat
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("init_env", ROOT / "scripts" / "init_env.py")
@@ -42,3 +43,17 @@ def test_a_new_env_file_is_private(tmp_path, monkeypatch):
     assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600
     assert "APP_ENV=dev" in (tmp_path / ".env").read_text(encoding="utf-8")
     assert not (tmp_path / ".env.tmp").exists()
+
+
+def test_fresh_database_credentials_match_local_connection_url():
+    defaults = init_env.local_database_defaults([])
+    assert urlsplit(defaults["DATABASE_URL"]).password == defaults["COMMERCEFLOW_DB_PASSWORD"]
+    assert len({defaults[key] for key in ("COMMERCEFLOW_DB_PASSWORD", "WOO_DB_PASSWORD", "WOO_DB_ROOT_PASSWORD")}) == 3
+
+
+def test_existing_local_database_password_is_preserved():
+    lines = ["DATABASE_URL=postgresql://commerceflow:previous%2Dpassword@localhost/commerceflow"]
+    defaults = init_env.local_database_defaults(lines)
+    completed, _ = init_env.complete(lines, defaults)
+    assert completed[0] == lines[0]
+    assert "COMMERCEFLOW_DB_PASSWORD=previous-password" in completed
