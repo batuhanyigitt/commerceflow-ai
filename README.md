@@ -340,6 +340,9 @@ The dashboard in development: `cd dashboard && npm install && npm run dev`, with
    (from `woo/mu-plugins/commerceflow-review-notes.php`), create an application password for it, and put both into
    `.env` as `WOO_NOTES_USER` / `WOO_NOTES_PASSWORD`. Restart the API and the worker. Every approval or rejection
    then appears on the WooCommerce order as a private note, and the review page shows whether it was written.
+   The order admin screen shows the last synced decision under **CommerceFlow AI**. New notes include the
+   AI recommendation and risk level when available. The local sandbox links to the matching dashboard review.
+   To show that link on another installation, set `COMMERCEFLOW_DASHBOARD_URL` in its WordPress configuration.
    The note records the decision only; the order's status is not changed. For decisions made before notes were
    on: `python -m commerceflow.cli review-notes --backfill`.
 

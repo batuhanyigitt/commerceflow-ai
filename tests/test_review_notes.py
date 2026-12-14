@@ -92,10 +92,11 @@ def decided_review(**changes: object) -> ReviewRecord:
 # --- the note ------------------------------------------------------------------------------------
 
 def test_the_note_starts_with_its_marker_and_says_what_was_decided() -> None:
-    note = build_note(decided_review())
+    note = build_note(decided_review(ai_result={"suggested_action": "hold", "risk_level": "high"}))
     assert note.startswith("[CommerceFlow review #12] Rejected by anna on 2026-12-14 16:31 UTC.")
     assert "Reason: Address mismatch confirmed with the customer." in note
     assert "Rule flags: HIGH_VALUE." in note and "AI suggestion: hold." in note
+    assert "\nAI suggestion: hold.\nAI risk level: high.\nReason:" in note
     assert "No change was made to the order." in note
 
 

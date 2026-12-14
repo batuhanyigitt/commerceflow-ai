@@ -45,6 +45,89 @@ add_action('rest_api_init', function () {
     ]);
 });
 
+add_action('woocommerce_admin_order_data_after_order_details', 'commerceflow_render_order_review');
+
+/**
+ * Show the last CommerceFlow decision delivered to this order.
+ *
+ * @param WC_Order $order WooCommerce order, including HPOS orders.
+ */
+function commerceflow_render_order_review($order)
+{
+    if (!current_user_can('edit_shop_order', $order->get_id())) {
+        return;
+    }
+
+    $notes = wc_get_order_notes([
+        'order_id' => $order->get_id(),
+        'type' => 'internal',
+        'limit' => 25,
+        'orderby' => 'id',
+        'order' => 'DESC',
+    ]);
+    $summary = null;
+    foreach ($notes as $note) {
+        $summary = commerceflow_parse_review_note((string) $note->content);
+        if ($summary !== null) {
+            break;
+        }
+    }
+
+    echo '<section aria-label="' . esc_attr__('CommerceFlow AI', 'commerceflow') . '">';
+    echo '<h3>' . esc_html__('CommerceFlow AI', 'commerceflow') . '</h3>';
+    if ($summary === null) {
+        echo '<p>' . esc_html__('No CommerceFlow decision found in the latest 25 private notes.', 'commerceflow') . '</p>';
+        echo '</section>';
+        return;
+    }
+
+    $decisions = ['Approved' => __('Approved', 'commerceflow'), 'Rejected' => __('Rejected', 'commerceflow')];
+    $actions = [
+        'approve' => __('Approve', 'commerceflow'),
+        'request_info' => __('Request more information', 'commerceflow'),
+        'hold' => __('Hold', 'commerceflow'),
+        'escalate' => __('Escalate', 'commerceflow'),
+    ];
+    $risks = ['low' => __('Low', 'commerceflow'), 'medium' => __('Medium', 'commerceflow'), 'high' => __('High', 'commerceflow')];
+    echo '<dl>';
+    echo '<dt>' . esc_html__('Operator decision', 'commerceflow') . '</dt><dd>' . esc_html($decisions[$summary['decision']]) . '</dd>';
+    if (isset($actions[$summary['action']])) {
+        echo '<dt>' . esc_html__('AI recommendation', 'commerceflow') . '</dt><dd>' . esc_html($actions[$summary['action']]) . '</dd>';
+    }
+    if (isset($risks[$summary['risk']])) {
+        echo '<dt>' . esc_html__('AI risk level', 'commerceflow') . '</dt><dd>' . esc_html($risks[$summary['risk']]) . '</dd>';
+    }
+    echo '<dt>' . esc_html__('Synced to WooCommerce', 'commerceflow') . '</dt><dd>' . esc_html(wc_format_datetime($note->date_created)) . '</dd>';
+    echo '</dl>';
+
+    $dashboard = defined('COMMERCEFLOW_DASHBOARD_URL') ? COMMERCEFLOW_DASHBOARD_URL : '';
+    if ($dashboard === '' && wp_get_environment_type() === 'local') {
+        $dashboard = 'http://127.0.0.1:3000';
+    }
+    $url = $dashboard ? esc_url(rtrim($dashboard, '/') . '/reviews/' . $summary['id'], ['http', 'https']) : '';
+    if ($url !== '') {
+        echo '<p><a href="' . $url . '">' . esc_html__('Open review in CommerceFlow', 'commerceflow') . '</a></p>';
+    }
+    echo '</section>';
+}
+
+/**
+ * Read the structured header before free-form operator text.
+ *
+ * @return array{id: string, decision: string, action: string, risk: string}|null
+ */
+function commerceflow_parse_review_note(string $note): ?array
+{
+    $pattern = '/\A\[CommerceFlow review #([1-9][0-9]{0,18})\] (Approved|Rejected) by [^\r\n]* on '
+        . '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC\.\R'
+        . '(?:AI suggestion: (approve|request_info|hold|escalate)\.\R)?'
+        . '(?:AI risk level: (low|medium|high)\.\R)?Reason:/';
+    if (!preg_match($pattern, $note, $parts)) {
+        return null;
+    }
+    return ['id' => $parts[1], 'decision' => $parts[2], 'action' => $parts[3] ?? '', 'risk' => $parts[4] ?? ''];
+}
+
 /**
  * @param WP_REST_Request $request
  * @return WP_REST_Response|WP_Error
