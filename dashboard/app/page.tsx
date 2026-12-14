@@ -9,19 +9,19 @@ type ReviewStats = {
   agreement_rate: number | null;
 };
 
-const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
+const percent = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits: 1 });
 
 const statuses: Record<ReviewStatus, string> = {
-  pending: "Bekliyor",
-  approved: "Onaylandı",
-  rejected: "Reddedildi",
+  pending: "Pending",
+  approved: "Approved",
+  rejected: "Rejected",
 };
 
 const aiStatuses: Record<string, string> = {
-  not_requested: "İstenmedi",
-  pending: "Bekliyor",
-  done: "Öneri hazır",
-  failed: "Öneri alınamadı",
+  not_requested: "Not requested",
+  pending: "Pending",
+  done: "Recommendation ready",
+  failed: "Recommendation unavailable",
 };
 
 export default async function Home({ searchParams }: PageProps<"/">) {
@@ -42,27 +42,27 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   return (
     <main className={styles.main}>
-      <h1>İnceleme kuyruğu</h1>
-      <nav className={styles.links} aria-label="Panel sayfaları">
-        <Link href="/orders">Siparişler</Link>
-        <Link href="/tickets">Destek talepleri</Link>
-        <Link href="/executions">Çalıştırma geçmişi</Link>
-        <Link href="/evals">Eval sonuçları</Link>
-        <Link href="/audit">Denetim geçmişi</Link>
+      <h1>Review queue</h1>
+      <nav className={styles.links} aria-label="Dashboard navigation">
+        <Link href="/orders">Orders</Link>
+        <Link href="/tickets">Support tickets</Link>
+        <Link href="/executions">Execution history</Link>
+        <Link href="/evals">Evaluation results</Link>
+        <Link href="/audit">Audit history</Link>
       </nav>
       <section className={styles.section} aria-labelledby="agreement-heading">
-        <h2 id="agreement-heading">AI–operatör uyumu</h2>
+        <h2 id="agreement-heading">AI–operator agreement</h2>
         {stats === null ? (
-          <p role="alert">Uyum özeti yüklenemedi.</p>
+          <p role="alert">Could not load the agreement summary.</p>
         ) : (
           <dl className={styles.facts}>
-            <div><dt>Toplam karar</dt><dd>{stats.decision_count}</dd></div>
-            <div><dt>Karşılaştırılabilir karar</dt><dd>{stats.comparable_count}</dd></div>
+            <div><dt>Total decisions</dt><dd>{stats.decision_count}</dd></div>
+            <div><dt>Comparable decisions</dt><dd>{stats.comparable_count}</dd></div>
             <div>
-              <dt>Uyum oranı</dt>
+              <dt>Agreement rate</dt>
               <dd>
                 {stats.agreement_rate === null
-                  ? "Henüz karşılaştırılabilir karar yok"
+                  ? "No comparable decisions yet"
                   : `${percent.format(stats.agreement_rate)} (${stats.agreed_count}/${stats.comparable_count})`}
               </dd>
             </div>
@@ -70,30 +70,30 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         )}
       </section>
       <form className={styles.filters} action="/">
-        <label htmlFor="status">Durum</label>
+        <label htmlFor="status">Status</label>
         <select id="status" name="status" defaultValue={filter}>
-          <option value="">Tümü</option>
+          <option value="">All</option>
           {Object.entries(statuses).map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
-        <button type="submit">Filtrele</button>
+        <button type="submit">Filter</button>
       </form>
 
       {page === null ? (
-        <p role="alert">İncelemeler yüklenemedi. API bağlantısını ve sunucu ayarlarını kontrol et.</p>
+        <p role="alert">Could not load reviews. Check the API connection and server settings.</p>
       ) : page.items.length === 0 ? (
-        <p>Bu filtreyle eşleşen inceleme yok.</p>
+        <p>No reviews match this filter.</p>
       ) : (
         <>
-          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="İnceleme listesi">
+          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Review list">
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th scope="col">İnceleme</th>
-                  <th scope="col">Sipariş</th>
-                  <th scope="col">Durum</th>
-                  <th scope="col">AI önerisi</th>
+                  <th scope="col">Review</th>
+                  <th scope="col">Order</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">AI recommendation</th>
                 </tr>
               </thead>
               <tbody>
@@ -108,7 +108,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               </tbody>
             </table>
           </div>
-          {page.next_after_id != null && <Link href={`/?${next}`}>Sonraki sayfa</Link>}
+          {page.next_after_id != null && <Link href={`/?${next}`}>Next page</Link>}
         </>
       )}
     </main>

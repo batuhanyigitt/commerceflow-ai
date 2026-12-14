@@ -37,6 +37,10 @@ class Settings(BaseModel):
     woo_auth_password: str = ""
     woo_timeout_s: float = 10.0
     woo_webhook_secret: str = ""
+    # The one write: decisions become private order notes, through the commerceflow-review-notes mu-plugin.
+    # A separate user with only the "CommerceFlow note writer" role. Empty = decisions stay in CommerceFlow.
+    woo_notes_user: str = ""
+    woo_notes_password: str = ""
     tickets_api_key: str = ""
     dashboard_api_key: str = ""
     eval_results_dir: str = "evals/results"   # the dashboard's eval page reads the newest reports here
@@ -60,6 +64,10 @@ class Settings(BaseModel):
         data = {name: source[name.upper()] for name in cls.model_fields
                 if name.upper() in source and source[name.upper()] != ""}
         return cls.model_validate(data)
+
+    @property
+    def woo_notes_enabled(self) -> bool:
+        return bool(self.woo_base_url and self.woo_notes_user and self.woo_notes_password)
 
     def require(self, *names: str) -> None:
         """Fail fast when a feature needs settings that are empty."""

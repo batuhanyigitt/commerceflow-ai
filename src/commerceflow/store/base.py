@@ -58,6 +58,8 @@ class ReviewRecord:
     decision_reason: str | None = None
     decided_at: datetime | None = None
     created_at: datetime | None = None
+    woo_note_id: int | None = None     # the private WooCommerce order note that records the decision
+    woo_note_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -195,6 +197,16 @@ class Store(Protocol):
         ...
 
     def get_job(self, job_id: int) -> Job | None: ...
+
+    def get_job_by_dedupe_key(self, dedupe_key: str) -> Job | None: ...
+
+    def requeue_dead_jobs(self, kind: str) -> int:
+        """Gives dead jobs of one kind a fresh set of attempts, e.g. after an outage. Returns how many."""
+        ...
+
+    def record_review_note(self, review_id: int, note_id: int, created: bool) -> bool:
+        """Stores the WooCommerce note id and audits it, once. False if it was already recorded."""
+        ...
 
     def list_jobs(self, status: str | None = None, limit: int = 100) -> list[Job]: ...
 

@@ -51,6 +51,7 @@ flowchart TB
         TO["Read-only tools<br/>server-side scopes"]
         DS["Dashboard<br/>sign-in · decisions"]
         AU["Audit log<br/>append-only"]
+        NW["Decision notes<br/>private · once per decision"]
     end
 
     WC == "signed webhook" ==> IN
@@ -64,9 +65,12 @@ flowchart TB
     TR ==> DS
     OP == "approve / reject + reason" ==> DS
     DS == "one transaction" ==> AU
+    DS -- "note job, same transaction" --> JQ
+    JQ --> NW
+    NW -- "notes-only user" --> WC
 
     classDef done fill:#dcfce7,stroke:#16a34a,color:#14532d
-    class WC,HD,OP,IN,DB,CL,JQ,RU,AI,TR,TO,DS,AU done
+    class WC,HD,OP,IN,DB,CL,JQ,RU,AI,TR,TO,DS,AU,NW done
     style CORE fill:#f0fdf4,stroke:#86efac
 ```
 
@@ -144,7 +148,8 @@ refused, and events missed during an outage will be recovered by a reconcile job
 | Misconfiguration | The API refuses to start without `WOO_WEBHOOK_SECRET` / `DATABASE_URL` | `tests/api/test_webhook_api.py` |
 | Database outage | `/health/ready` answers 503 within 2 s, while `/health` (liveness) stays up | `tests/api/test_webhook_api.py` |
 | Money rounding | `Decimal` in Python, `NUMERIC(14,2)` in PostgreSQL, never float | `test_order_round_trip` |
-| Over-privileged access | The app reads WooCommerce through a custom read-only role. Write credentials exist only for the seed script. | write attempt → 403 |
+| Over-privileged access | The app reads WooCommerce through a custom read-only role. Its only write, the decision note, uses a second user whose role can add review notes and nothing else: WooCommerce's own notes API needs `publish_shop_orders`, which also allows creating orders and refunds, so a small mu-plugin offers a notes-only endpoint instead. Other write credentials exist only for the seed script. | write attempt → 403, `woo/mu-plugins/commerceflow-review-notes.php` |
+| A decision that never reaches the store | The note job is stored in the decision's transaction. The worker retries an unreachable store with backoff; `cli review-notes --retry-failed` queues dead jobs again. The endpoint finds an earlier note by its marker, so a timeout after WooCommerce saved the note cannot add a second one. The note is private: the customer is not emailed. | `tests/test_review_notes.py` |
 | Tests wiping real data | DB tests run only against a database whose name ends in `_test` | fixture guard |
 | Unknown status or currency | Fail closed: route the order to a human instead of guessing | `tests/test_rules.py` |
 | Duplicate reviews | Partial unique index: at most one *pending* review per order; changed flags reset a stale AI result | `tests/test_review_queue.py`, `tests/db/` |
@@ -285,6 +290,11 @@ cost. Open http://localhost:3000 and sign in with `DASHBOARD_OPERATOR_USER` / `D
 from `.env`. To use a real model, set `LLM_PROVIDER`, `LLM_MODEL` and its key in `.env` and run
 `COMPOSE_LLM_PROVIDER=openai docker compose up -d`. The stack's ports listen on `127.0.0.1` only.
 
+On an existing PostgreSQL volume, keep its current password in `COMMERCEFLOW_DB_PASSWORD`. Setup carries
+it forward from a local CommerceFlow `DATABASE_URL` when available. For an existing WooCommerce
+sandbox, set `WOO_DB_PASSWORD` and `WOO_DB_ROOT_PASSWORD` to the passwords already used by the volume
+before running `make woo-up`. Environment changes leave the passwords in an existing volume intact.
+
 **Development setup** (Python 3.12):
 
 ```bash
@@ -326,6 +336,12 @@ The dashboard in development: `cd dashboard && npm install && npm run dev`, with
 5. **WooCommerce → Settings → Advanced → Webhooks → Add webhook**: topic *Order updated*,
    delivery URL `http://host.docker.internal:8000/webhooks/woocommerce`, secret = your `WOO_WEBHOOK_SECRET`.
 6. Change an order's status in wp-admin. The API logs `webhook accepted` and the order shows up in PostgreSQL.
+7. Optional, decisions on the order: create a user `commerceflow-notes` with the role *CommerceFlow note writer*
+   (from `woo/mu-plugins/commerceflow-review-notes.php`), create an application password for it, and put both into
+   `.env` as `WOO_NOTES_USER` / `WOO_NOTES_PASSWORD`. Restart the API and the worker. Every approval or rejection
+   then appears on the WooCommerce order as a private note, and the review page shows whether it was written.
+   The note records the decision only; the order's status is not changed. For decisions made before notes were
+   on: `python -m commerceflow.cli review-notes --backfill`.
 
 The sandbox is for local use only (`WP_ENVIRONMENT_TYPE=local`, plain HTTP). Never expose it publicly.
 
@@ -397,7 +413,7 @@ src/commerceflow/
   tools/                 read-only tools, the executor that enforces scopes, the bounded assistant loop
   evals/                 eval suites (orders, triage, tools) and the no-LLM baselines
   qa/                    browser checks, the demo storefront server, evidence-bound summaries
-  integrations/          read-only WooCommerce REST client (pagination, no redirects)
+  integrations/          read-only WooCommerce REST client (pagination, no redirects), decision-note writer
   db/migrate.py          numbered plain-SQL migrations
 migrations/              SQL schema
 dashboard/               Next.js operations dashboard: reviews and decisions, orders, tickets, runs, evals, audit log
@@ -421,6 +437,8 @@ tests/                   unit, api/, db/
   a real theme needs its own selectors, and multi-currency checkout needs a currency plugin.
 - The live triage and tool-calling evals are not measured yet (the first runs hit a rate limit). Live tool calling
   is implemented for OpenAI only.
+- A decision becomes a note on the order; it does not change the order's status in WooCommerce. Holding or
+  cancelling an order stays a manual step in wp-admin.
 - The dashboard has one operator account (HTTP Basic, from `.env`) and is meant for localhost. A deployment on the
   internet needs HTTPS and a real identity provider in front of it.
 
@@ -442,6 +460,8 @@ Each finished day is a git tag, so you can browse the code exactly as it was on 
 - [x] **Day 20**: human decisions with a reason, append-only audit log, operations dashboard · [`gun-20`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-20)
 - [x] **Day 21**: Playwright storefront QA in 3 markets, evidence-bound failure summaries · [`gun-21`](https://github.com/batuhanyigitt/commerceflow-ai/tree/gun-21)
 - [x] **Day 22**: one-command setup (`make demo`), README, published eval reports · [`v0.1.0`](https://github.com/batuhanyigitt/commerceflow-ai/tree/v0.1.0)
+- [x] **After v0.1**: approvals and rejections written to the WooCommerce order as private notes, through a
+  notes-only user and endpoint
 - [ ] Demo video
 - [ ] Live triage and tool-calling evals (the first runs stopped at an HTTP 429 rate limit)
 - [ ] Compare the tool-calling cases with WooCommerce's WordPress MCP Adapter

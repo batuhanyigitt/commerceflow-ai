@@ -17,7 +17,7 @@ type AuditPage = {
   next_before_id: number | null;
 };
 
-const dateFormat = new Intl.DateTimeFormat("tr-TR", {
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "short",
   timeStyle: "short",
   timeZone: "UTC",
@@ -37,26 +37,26 @@ export default async function Audit({ searchParams }: PageProps<"/audit">) {
 
   return (
     <main className={styles.main}>
-      <Link href="/">İnceleme kuyruğuna dön</Link>
-      <h1>Denetim geçmişi</h1>
+      <Link href="/">Back to review queue</Link>
+      <h1>Audit history</h1>
       {page === null ? (
-        <p role="alert">Denetim geçmişi yüklenemedi.</p>
+        <p role="alert">Could not load audit history.</p>
       ) : page.items.length === 0 ? (
-        <p>Bu sayfada denetim kaydı yok.</p>
+        <p>No audit records on this page.</p>
       ) : (
         <>
-          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Denetim kayıtları">
+          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Audit records">
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th scope="col">İnceleme</th>
-                  <th scope="col">Sipariş</th>
-                  <th scope="col">Karar</th>
-                  <th scope="col">Operatör</th>
-                  <th scope="col">AI önerisi</th>
-                  <th scope="col">AI uyumu</th>
-                  <th scope="col">Zaman (UTC)</th>
-                  <th scope="col">İstek kimliği</th>
+                  <th scope="col">Review</th>
+                  <th scope="col">Order</th>
+                  <th scope="col">Decision</th>
+                  <th scope="col">Operator</th>
+                  <th scope="col">AI recommendation</th>
+                  <th scope="col">AI agreement</th>
+                  <th scope="col">Time (UTC)</th>
+                  <th scope="col">Request ID</th>
                 </tr>
               </thead>
               <tbody>
@@ -66,10 +66,10 @@ export default async function Audit({ searchParams }: PageProps<"/audit">) {
                       <Link href={`/reviews/${encodeURIComponent(row.entity_id)}`}>#{row.entity_id}</Link>
                     </th>
                     <td>{row.order_id === null ? "—" : `#${row.order_id}`}</td>
-                    <td>{row.action === "review.approved" ? "Onaylandı" : "Reddedildi"}</td>
+                    <td>{row.action === "review.approved" ? "Approved" : "Rejected"}</td>
                     <td>{row.actor}</td>
                     <td>{row.ai_suggestion ?? "—"}</td>
-                    <td>{row.ai_agreed === null ? "Karşılaştırılamadı" : row.ai_agreed ? "Uyumlu" : "Uyumsuz"}</td>
+                    <td>{row.ai_agreed === null ? "Not comparable" : row.ai_agreed ? "Agreed" : "Disagreed"}</td>
                     <td><time dateTime={row.created_at}>{dateFormat.format(new Date(row.created_at))}</time></td>
                     <td>{row.correlation_id ?? "—"}</td>
                   </tr>
@@ -78,7 +78,7 @@ export default async function Audit({ searchParams }: PageProps<"/audit">) {
             </table>
           </div>
           {page.next_before_id !== null && (
-            <Link href={`/audit?before_id=${page.next_before_id}`}>Daha eski kayıtlar</Link>
+            <Link href={`/audit?before_id=${page.next_before_id}`}>Older records</Link>
           )}
         </>
       )}

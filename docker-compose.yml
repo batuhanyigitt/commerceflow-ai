@@ -3,10 +3,10 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: commerceflow
-      POSTGRES_PASSWORD: commerceflow
+      POSTGRES_PASSWORD: ${COMMERCEFLOW_DB_PASSWORD:?run make setup}
       POSTGRES_DB: commerceflow
     ports:
-      # Only this machine: the password above is a dev default, the database must not be reachable from the network.
+      # PostgreSQL is available only on the local machine.
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -19,7 +19,8 @@ services:
   migrate:
     build: &backend_build .
     environment:
-      DATABASE_URL: &backend_dsn postgresql://commerceflow:commerceflow@db:5432/commerceflow
+      DATABASE_URL: &backend_dsn postgresql://commerceflow@db:5432/commerceflow
+      PGPASSWORD: &db_password ${COMMERCEFLOW_DB_PASSWORD:?run make setup}
     command: ["python", "-m", "commerceflow.cli", "migrate"]
     healthcheck:
       disable: true
@@ -32,8 +33,13 @@ services:
     env_file: .env
     environment: &backend_env
       DATABASE_URL: *backend_dsn
+      PGPASSWORD: *db_password
       # Offline rules by default, so the demo needs no API key and costs nothing. COMPOSE_LLM_PROVIDER=openai uses the model.
       LLM_PROVIDER: ${COMPOSE_LLM_PROVIDER:-baseline}
+      # Inside a container, localhost is the container itself; the WooCommerce sandbox is on the host.
+      WOO_BASE_URL: ${COMPOSE_WOO_BASE_URL:-http://host.docker.internal:8080}
+    extra_hosts: &backend_hosts
+      - "host.docker.internal:host-gateway"   # Docker Desktop has this name already; Linux needs the line
     ports:
       # Only this machine. A WooCommerce sandbox in Docker still reaches it at host.docker.internal:8000.
       - "127.0.0.1:8000:8000"
@@ -52,6 +58,7 @@ services:
     build: *backend_build
     env_file: .env
     environment: *backend_env
+    extra_hosts: *backend_hosts
     command: ["python", "-m", "commerceflow.cli", "worker"]
     healthcheck:
       disable: true

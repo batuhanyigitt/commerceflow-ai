@@ -21,6 +21,7 @@ from commerceflow import __version__
 from commerceflow.config import Settings, load_dotenv
 from commerceflow.pipeline import IngestStatus, ingest_woocommerce_webhook
 from commerceflow.review.decisions import DecisionError, ReviewConflict, decide
+from commerceflow.review.woo_note import note_dedupe_key
 from commerceflow.store.base import ReviewRecord, Store, StoredOrder, TicketRecord
 from commerceflow.triage.service import TicketIn
 
@@ -59,6 +60,21 @@ def review_summary(review: ReviewRecord) -> dict[str, object]:
         "created_at": review.created_at,
         "decided_at": review.decided_at,
     }
+
+
+def woo_note_state(review: ReviewRecord, store: object) -> dict[str, object]:
+    """Where the decision's private WooCommerce order note is: written, pending, failed, or off."""
+    if review.woo_note_id is not None:
+        return {"state": "written", "note_id": review.woo_note_id, "written_at": review.woo_note_at}
+    if review.status == "pending":
+        return {"state": "not_decided"}
+    lookup = getattr(store, "get_job_by_dedupe_key", None)
+    job = lookup(note_dedupe_key(review.id)) if callable(lookup) else None
+    if job is None:  # decided while WOO_NOTES_* was not set
+        return {"state": "off"}
+    if job.status == "dead":
+        return {"state": "failed", "error": (job.last_error or "")[:300]}
+    return {"state": "pending", "attempts": job.attempts, "last_error": (job.last_error or "")[:300] or None}
 
 
 # <timestamp>-<suite>-<mode>.json, e.g. 20261209T164357Z-orders-live.json or ...-tools-live-subset-partial.json
@@ -237,6 +253,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             "ai_result": review.ai_result,
             "decided_by": review.decided_by,
             "decision_reason": review.decision_reason,
+            "woo_note": woo_note_state(review, review_store),
             "order": {
                 "status": order.status,
                 "currency": order.currency,
@@ -256,8 +273,6 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         require_dashboard(request)
 
         decision_store = request.app.state.store
-
-        decision_store = request.app.state.store
         if not callable(getattr(decision_store, "decide_review", None)):
             raise HTTPException(status_code=503, detail="Review decisions unavailable")
 
@@ -265,7 +280,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
         request_id = uuid4().hex
         headers = {"X-Request-ID": request_id}
         try:
-            review = decide(decision_store, review_id, body.decision, reviewer, body.reason, request_id)
+            review = decide(decision_store, review_id, body.decision, reviewer, body.reason, request_id,
+                            write_to_woo=request.app.state.settings.woo_notes_enabled)
         except DecisionError as exc:
             raise HTTPException(status_code=422, detail=str(exc), headers=headers) from exc
         except ReviewConflict as exc:

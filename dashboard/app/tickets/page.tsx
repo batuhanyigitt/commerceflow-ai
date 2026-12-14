@@ -23,12 +23,12 @@ type TicketPage = {
 };
 
 const statuses: Record<TicketStatus, string> = {
-  new: "Sınıflandırma bekliyor",
-  triaged: "Sınıflandırıldı",
-  failed: "Sınıflandırılamadı",
+  new: "Awaiting triage",
+  triaged: "Triaged",
+  failed: "Triage failed",
 };
 
-const priorities: Record<string, string> = { low: "Düşük", normal: "Normal", high: "Yüksek" };
+const priorities: Record<string, string> = { low: "Low", normal: "Normal", high: "High" };
 
 export default async function Tickets({ searchParams }: PageProps<"/tickets">) {
   const { status, before_id } = await searchParams;
@@ -49,37 +49,37 @@ export default async function Tickets({ searchParams }: PageProps<"/tickets">) {
 
   return (
     <main className={styles.main}>
-      <Link href="/">İnceleme kuyruğuna dön</Link>
-      <h1>Destek talepleri</h1>
-      <p>AI yanıt taslağı yazar; buradan hiçbir şey gönderilmez. Taslağı kendi destek aracına kopyala, düzenle ve gönder.</p>
+      <Link href="/">Back to review queue</Link>
+      <h1>Support tickets</h1>
+      <p>Review the AI draft, then copy and edit it in your support tool before sending.</p>
       <form className={styles.filters} action="/tickets">
-        <label htmlFor="status">Durum</label>
+        <label htmlFor="status">Status</label>
         <select id="status" name="status" defaultValue={filter}>
-          <option value="">Tümü</option>
+          <option value="">All</option>
           {Object.entries(statuses).map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
           ))}
         </select>
-        <button type="submit">Filtrele</button>
+        <button type="submit">Filter</button>
       </form>
 
       {page === null ? (
-        <p role="alert">Destek talepleri yüklenemedi.</p>
+        <p role="alert">Could not load support tickets.</p>
       ) : page.items.length === 0 ? (
-        <p>Bu filtreyle eşleşen talep yok.</p>
+        <p>No tickets match this filter.</p>
       ) : (
         <>
-          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Destek talepleri">
+          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Support tickets">
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th scope="col">Talep</th>
-                  <th scope="col">Konu</th>
-                  <th scope="col">Durum</th>
-                  <th scope="col">Dil</th>
-                  <th scope="col">Kategori</th>
-                  <th scope="col">Öncelik</th>
-                  <th scope="col">Özet ve taslak</th>
+                  <th scope="col">Ticket</th>
+                  <th scope="col">Subject</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Language</th>
+                  <th scope="col">Category</th>
+                  <th scope="col">Priority</th>
+                  <th scope="col">Summary and draft</th>
                 </tr>
               </thead>
               <tbody>
@@ -87,7 +87,7 @@ export default async function Tickets({ searchParams }: PageProps<"/tickets">) {
                   <tr key={row.ticket_id}>
                     <th scope="row">
                       #{row.ticket_id}
-                      {row.order_id !== null && <> · sipariş #{row.order_id}</>}
+                      {row.order_id !== null && <> · order #{row.order_id}</>}
                     </th>
                     <td className={styles.wrap}>{row.subject}</td>
                     <td>{statuses[row.status]}</td>
@@ -98,17 +98,17 @@ export default async function Tickets({ searchParams }: PageProps<"/tickets">) {
                       {row.status === "triaged" ? (
                         <>
                           <p>{row.summary}</p>
-                          {row.suspicious_content && <p role="note">Talep AI&apos;ya talimat vermeye çalışıyor: kendin oku.</p>}
-                          {row.warnings.map((warning) => <p key={warning} role="note">Kontrol et: {warning}</p>)}
+                          {row.suspicious_content && <p role="note">This ticket may contain instructions aimed at the AI. Review the original message.</p>}
+                          {row.warnings.map((warning) => <p key={warning} role="note">Check: {warning}</p>)}
                           <details>
-                            <summary>Yanıt taslağı</summary>
+                            <summary>Reply draft</summary>
                             <p className={styles.draft}>{row.draft_reply}</p>
                           </details>
                         </>
                       ) : row.status === "failed" ? (
-                        <p>Sınıflandırılamadı ({row.error ?? "bilinmeyen hata"}). Elle ele al.</p>
+                        <p>Triage failed ({row.error ?? "unknown error"}). Review manually.</p>
                       ) : (
-                        <p>Worker sınıflandıracak.</p>
+                        <p>Waiting for the worker to triage this ticket.</p>
                       )}
                     </td>
                   </tr>
@@ -116,7 +116,7 @@ export default async function Tickets({ searchParams }: PageProps<"/tickets">) {
               </tbody>
             </table>
           </div>
-          {page.next_before_id != null && <Link href={`/tickets?${next}`}>Daha eski talepler</Link>}
+          {page.next_before_id != null && <Link href={`/tickets?${next}`}>Older tickets</Link>}
         </>
       )}
     </main>

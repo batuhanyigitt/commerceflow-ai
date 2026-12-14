@@ -85,6 +85,31 @@ def test_orders_are_paged_with_a_cursor(client):
     assert [o["order_id"] for o in rest["items"]] == [1001] and rest["next_before_id"] is None
 
 
+def test_review_queue_pages_pending_reviews_without_gaps_or_duplicates(client, store):
+    [original] = store.list_reviews("pending")
+    decided_id, _ = store.open_review(1001, [])
+    next_pending_id, _ = store.open_review(1002, [])
+    store.decide_review(decided_id, "approved", "test-operator", "Reviewed manually")
+
+    params = {"status": "pending", "limit": 1}
+    first = client.get("/api/reviews", headers=AUTH, params=params)
+    assert first.status_code == 200
+    page = first.json()
+    assert [row["review_id"] for row in page["items"]] == [original.id]
+    assert page["next_after_id"] == original.id
+
+    second = client.get("/api/reviews", headers=AUTH, params={**params, "after_id": page["next_after_id"]})
+    assert second.status_code == 200
+    page = second.json()
+    assert [row["review_id"] for row in page["items"]] == [next_pending_id]
+    assert page["next_after_id"] is None
+
+
+@pytest.mark.parametrize("query", ["after_id=-1", "after_id=9223372036854775808", "status=unknown"])
+def test_review_queue_rejects_invalid_filters_and_cursors(client, query):
+    assert client.get(f"/api/reviews?{query}", headers=AUTH).status_code == 422
+
+
 def test_tickets_show_the_triage_but_not_the_customers_text(client):
     items = client.get("/api/tickets", headers=AUTH).json()["items"]
     assert [t["ticket_id"] for t in items] == [2, 1]

@@ -89,7 +89,7 @@ RETURNING id, (xmax = 0) AS created
 """
 
 REVIEW_COLUMNS = """id, order_external_id, status, flags, ai_status, ai_result, ai_error,
-                    decided_by, decision_reason, decided_at, created_at"""
+                    decided_by, decision_reason, decided_at, created_at, woo_note_id, woo_note_at"""
 SELECT_REVIEW = f"SELECT {REVIEW_COLUMNS} FROM reviews WHERE id = %(id)s"
 LIST_REVIEWS = f"""
 SELECT {REVIEW_COLUMNS} FROM reviews
@@ -224,6 +224,20 @@ RETURNING id
 JOB_COLUMNS = ("id, kind, payload, status, attempts, max_attempts, run_after, last_error, "
                "locked_by, locked_at, created_at")
 SELECT_JOB = f"SELECT {JOB_COLUMNS} FROM jobs WHERE id = %(id)s"
+SELECT_JOB_BY_DEDUPE_KEY = f"SELECT {JOB_COLUMNS} FROM jobs WHERE dedupe_key = %(key)s"
+REQUEUE_DEAD = """
+UPDATE jobs
+SET status = 'queued', attempts = 0, run_after = now(), locked_by = NULL, locked_at = NULL, updated_at = now()
+WHERE kind = %(kind)s AND status = 'dead'
+RETURNING id
+"""
+
+# Only the first time: a retried job that finds its note again must not write a second audit row.
+RECORD_REVIEW_NOTE = """
+UPDATE reviews SET woo_note_id = %(note_id)s, woo_note_at = now(), updated_at = now()
+WHERE id = %(id)s AND woo_note_id IS NULL AND status IN ('approved', 'rejected')
+RETURNING order_external_id
+"""
 LIST_JOBS = f"""
 SELECT {JOB_COLUMNS} FROM jobs WHERE (%(status)s::text IS NULL OR status = %(status)s)
 ORDER BY id DESC LIMIT %(limit)s
@@ -374,7 +388,7 @@ class PostgresStore:
 
     def decide_review(
         self, review_id: int, status: str, reviewer: str, reason: str,
-        correlation_id: str | None = None,
+        correlation_id: str | None = None, follow_up: NewJob | None = None,
     ) -> ReviewRecord | None:
         if status not in {"approved", "rejected"}:
             raise ValueError("review status must be approved or rejected")
@@ -407,8 +421,24 @@ class PostgresStore:
                     "ai_agreed": agreed,
                 }),
             })
+            if follow_up is not None:  # e.g. the WooCommerce note: stored with the decision, or not at all
+                conn.execute(INSERT_JOB, self._job_params(follow_up, None))
 
         return review
+
+    def record_review_note(self, review_id: int, note_id: int, created: bool) -> bool:
+        with self.pool.connection() as conn, conn.transaction():
+            row = conn.execute(RECORD_REVIEW_NOTE, {"id": review_id, "note_id": note_id}).fetchone()
+            if row is None:
+                return False
+            conn.execute(INSERT_REVIEW_AUDIT, {
+                "actor": "commerceflow",
+                "action": "review.woo_note",
+                "entity_id": str(review_id),
+                "correlation_id": None,
+                "details": Jsonb({"order_id": row["order_external_id"], "note_id": note_id, "created": created}),
+            })
+        return True
 
     def list_review_audit(self, *, before_id: int | None, limit: int) -> list[dict[str, Any]]:
         with self.pool.connection() as conn:
@@ -518,6 +548,15 @@ class PostgresStore:
         with self.pool.connection() as conn:
             row = conn.execute(SELECT_JOB, {"id": job_id}).fetchone()
         return Job(**row) if row else None
+
+    def get_job_by_dedupe_key(self, dedupe_key: str) -> Job | None:
+        with self.pool.connection() as conn:
+            row = conn.execute(SELECT_JOB_BY_DEDUPE_KEY, {"key": dedupe_key}).fetchone()
+        return Job(**row) if row else None
+
+    def requeue_dead_jobs(self, kind: str) -> int:
+        with self.pool.connection() as conn:
+            return len(conn.execute(REQUEUE_DEAD, {"kind": kind}).fetchall())
 
     def list_jobs(self, status: str | None = None, limit: int = 100) -> list[Job]:
         with self.pool.connection() as conn:

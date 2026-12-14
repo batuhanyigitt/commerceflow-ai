@@ -11,6 +11,7 @@ from commerceflow.config import Settings, load_dotenv
 
 if TYPE_CHECKING:
     from commerceflow.integrations.woo_client import WooClient
+    from commerceflow.integrations.woo_notes import WooReviewNotes
 
 
 def cmd_migrate(settings: Settings, _args: argparse.Namespace) -> int:
@@ -92,7 +93,52 @@ def cmd_worker(settings: Settings, _args: argparse.Namespace) -> int:
             provider = MeteredProvider(build_provider(settings), store, "risk_review", pricing)
         logging.getLogger("commerceflow.worker").info(
             "AI suggestions: %s", f"{provider.name}/{provider.model}" if provider else "off (LLM_PROVIDER=fake)")
-        Worker(store, build_handlers(store, provider=provider)).run_forever(stop)
+        notes = _review_notes(settings)
+        logging.getLogger("commerceflow.worker").info(
+            "Decision notes to WooCommerce: %s",
+            f"on ({settings.woo_base_url})" if notes else "off (WOO_NOTES_* not set)")
+        Worker(store, build_handlers(store, provider=provider, notes=notes)).run_forever(stop)
+    finally:
+        store.close()
+    return 0
+
+
+def _review_notes(settings: Settings) -> WooReviewNotes | None:
+    if not settings.woo_notes_enabled:
+        return None
+    from commerceflow.http import HttpxTransport
+    from commerceflow.integrations.woo_notes import WooReviewNotes
+
+    return WooReviewNotes(settings.woo_base_url, settings.woo_notes_user, settings.woo_notes_password,
+                          HttpxTransport(), timeout=settings.woo_timeout_s)
+
+
+def cmd_review_notes(settings: Settings, args: argparse.Namespace) -> int:
+    """Show the WooCommerce note jobs. --backfill queues notes for earlier decisions that have none;
+    --retry-failed queues dead note jobs again (after an outage or a fixed permission)."""
+    from commerceflow.review.decisions import queue_missing_notes
+    from commerceflow.review.woo_note import NOTE_JOB
+    from commerceflow.store.postgres import PostgresStore
+
+    settings.require("database_url")
+    state = "on" if settings.woo_notes_enabled else "off (set WOO_NOTES_USER and WOO_NOTES_PASSWORD)"
+    print(f"decision notes to WooCommerce: {state}")
+    if (args.backfill or args.retry_failed) and not settings.woo_notes_enabled:
+        print("turn notes on first, so the worker can write what gets queued")
+        return 2
+    store = PostgresStore(settings.database_url, max_size=1)
+    try:
+        if args.backfill:
+            queued = queue_missing_notes(store)
+            print(f"queued notes for {len(queued)} earlier decision(s): reviews {queued}")
+        if args.retry_failed:
+            print(f"queued again: {store.requeue_dead_jobs(NOTE_JOB)} job(s); the worker writes the notes")
+        jobs = [job for job in store.list_jobs(limit=10_000) if job.kind == NOTE_JOB]
+        counts = Counter(job.status for job in jobs)
+        print("note jobs: " + (", ".join(f"{status}={n}" for status, n in sorted(counts.items())) or "none"))
+        for job in jobs:
+            if job.status == "dead":
+                print(f"  review {job.payload.get('review_id')}: {job.last_error}")
     finally:
         store.close()
     return 0
@@ -397,6 +443,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("process-orders", help="re-run the rules on every stored order").set_defaults(
         func=cmd_process_orders)
     sub.add_parser("worker", help="run the job worker until Ctrl+C").set_defaults(func=cmd_worker)
+    p = sub.add_parser("review-notes", help="status of the decision notes written to WooCommerce")
+    p.add_argument("--backfill", action="store_true", help="queue notes for earlier decisions that have none")
+    p.add_argument("--retry-failed", action="store_true", help="queue failed note jobs again")
+    p.set_defaults(func=cmd_review_notes)
     p = sub.add_parser("reconcile", help="ingest orders modified since a UTC time (missed webhooks)")
     p.add_argument("--since", required=True, help="UTC, e.g. 2026-12-01T00:00:00")
     p.set_defaults(func=cmd_reconcile)

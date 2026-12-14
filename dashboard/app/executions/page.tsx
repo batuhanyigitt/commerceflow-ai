@@ -36,15 +36,15 @@ type Executions = {
 };
 
 const jobStatuses: Record<string, string> = {
-  queued: "Sırada",
-  running: "Çalışıyor",
-  done: "Tamamlandı",
+  queued: "Queued",
+  running: "Running",
+  done: "Completed",
   dead: "Dead-letter",
 };
 
-const outcomes: Record<string, string> = { succeeded: "Başarılı", retry: "Tekrar denenecek", dead: "Dead-letter" };
+const outcomes: Record<string, string> = { succeeded: "Succeeded", retry: "Will retry", dead: "Dead-letter" };
 
-const dateFormat = new Intl.DateTimeFormat("tr-TR", {
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "short",
   timeStyle: "medium",
   timeZone: "UTC",
@@ -59,27 +59,27 @@ export default async function ExecutionsPage() {
 
   return (
     <main className={styles.main}>
-      <Link href="/">İnceleme kuyruğuna dön</Link>
-      <h1>Çalıştırma geçmişi</h1>
+      <Link href="/">Back to review queue</Link>
+      <h1>Execution history</h1>
       {data === null ? (
-        <p role="alert">Çalıştırma geçmişi yüklenemedi.</p>
+        <p role="alert">Could not load execution history.</p>
       ) : (
         <>
           <section className={styles.section} aria-labelledby="jobs-heading">
-            <h2 id="jobs-heading">İşler</h2>
+            <h2 id="jobs-heading">Jobs</h2>
             {data.jobs.length === 0 ? (
-              <p>Henüz iş yok.</p>
+              <p>No jobs yet.</p>
             ) : (
-              <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="İşler">
+              <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Jobs">
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th scope="col">İş</th>
-                      <th scope="col">Tür</th>
-                      <th scope="col">Durum</th>
-                      <th scope="col">Deneme</th>
-                      <th scope="col">Son hata</th>
-                      <th scope="col">Oluşturuldu (UTC)</th>
+                      <th scope="col">Job</th>
+                      <th scope="col">Type</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Attempt</th>
+                      <th scope="col">Last error</th>
+                      <th scope="col">Created (UTC)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -100,20 +100,20 @@ export default async function ExecutionsPage() {
           </section>
 
           <section className={styles.section} aria-labelledby="attempts-heading">
-            <h2 id="attempts-heading">Denemeler</h2>
+            <h2 id="attempts-heading">Attempts</h2>
             {data.attempts.length === 0 ? (
-              <p>Henüz deneme yok.</p>
+              <p>No attempts yet.</p>
             ) : (
-              <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Denemeler">
+              <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Attempts">
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th scope="col">İş</th>
-                      <th scope="col">Deneme</th>
-                      <th scope="col">Sonuç</th>
-                      <th scope="col">Süre (ms)</th>
-                      <th scope="col">Hata</th>
-                      <th scope="col">Bitti (UTC)</th>
+                      <th scope="col">Job</th>
+                      <th scope="col">Attempt</th>
+                      <th scope="col">Outcome</th>
+                      <th scope="col">Duration (ms)</th>
+                      <th scope="col">Error</th>
+                      <th scope="col">Finished (UTC)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -134,22 +134,22 @@ export default async function ExecutionsPage() {
           </section>
 
           <section className={styles.section} aria-labelledby="llm-heading">
-            <h2 id="llm-heading">LLM çağrıları</h2>
+            <h2 id="llm-heading">LLM calls</h2>
             {data.llm_calls.length === 0 ? (
-              <p>Henüz LLM çağrısı yok.</p>
+              <p>No LLM calls yet.</p>
             ) : (
-              <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="LLM çağrıları">
+              <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="LLM calls">
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th scope="col">Çağrı</th>
-                      <th scope="col">Amaç</th>
+                      <th scope="col">Call</th>
+                      <th scope="col">Purpose</th>
                       <th scope="col">Model</th>
-                      <th scope="col">Sonuç</th>
-                      <th scope="col">Gecikme (ms)</th>
-                      <th scope="col">Token (girdi / çıktı)</th>
-                      <th scope="col">Maliyet (USD)</th>
-                      <th scope="col">Zaman (UTC)</th>
+                      <th scope="col">Outcome</th>
+                      <th scope="col">Latency (ms)</th>
+                      <th scope="col">Tokens (input / output)</th>
+                      <th scope="col">Cost (USD)</th>
+                      <th scope="col">Time (UTC)</th>
                     </tr>
                   </thead>
                   <tbody>

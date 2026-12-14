@@ -9,13 +9,13 @@ export default function DecisionForm({ id }: { id: string }) {
 
   return (
     <form action={submit} className={styles.decisionForm}>
-      <label htmlFor="decision-reason">Karar gerekçesi</label>
+      <label htmlFor="decision-reason">Decision reason</label>
       <textarea id="decision-reason" name="reason" required minLength={5} maxLength={1000} rows={4} />
       <div className={styles.filters}>
-        <button type="submit" name="decision" value="approve" disabled={pending}>Onayla</button>
-        <button type="submit" name="decision" value="reject" disabled={pending}>Reddet</button>
+        <button type="submit" name="decision" value="approve" disabled={pending}>Approve</button>
+        <button type="submit" name="decision" value="reject" disabled={pending}>Reject</button>
       </div>
-      {pending && <p role="status">Karar kaydediliyor…</p>}
+      {pending && <p role="status">Saving decision…</p>}
       {state.error && <p role="alert">{state.error}</p>}
     </form>
   );

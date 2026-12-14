@@ -19,15 +19,15 @@ type OrderPage = {
 };
 
 const routes: Record<string, string> = {
-  fulfil: "Gönderime hazır",
-  await_payment: "Ödeme bekleniyor",
-  payment_failed: "Ödeme başarısız",
-  closed: "Kapandı",
-  ignore: "Yok sayıldı",
-  review: "İnsan incelemesi",
+  fulfil: "Ready to ship",
+  await_payment: "Awaiting payment",
+  payment_failed: "Payment failed",
+  closed: "Closed",
+  ignore: "Ignored",
+  review: "Manual review",
 };
 
-const dateFormat = new Intl.DateTimeFormat("tr-TR", {
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "short",
   timeStyle: "short",
   timeZone: "UTC",
@@ -47,27 +47,27 @@ export default async function Orders({ searchParams }: PageProps<"/orders">) {
 
   return (
     <main className={styles.main}>
-      <Link href="/">İnceleme kuyruğuna dön</Link>
-      <h1>Siparişler</h1>
-      <p>Kuralların her siparişi nereye yönlendirdiği. Müşteri bilgisi bu listede gösterilmez.</p>
+      <Link href="/">Back to review queue</Link>
+      <h1>Orders</h1>
+      <p>See how the rules routed each order.</p>
       {page === null ? (
-        <p role="alert">Siparişler yüklenemedi.</p>
+        <p role="alert">Could not load orders.</p>
       ) : page.items.length === 0 ? (
-        <p>Henüz sipariş yok.</p>
+        <p>No orders yet.</p>
       ) : (
         <>
-          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Sipariş listesi">
+          <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Order list">
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th scope="col">Sipariş</th>
-                  <th scope="col">WooCommerce durumu</th>
-                  <th scope="col">Yönlendirme</th>
-                  <th scope="col">İnsan kararı</th>
-                  <th scope="col">Kural bayrakları</th>
-                  <th scope="col">Tutar</th>
-                  <th scope="col">Fatura → teslimat</th>
-                  <th scope="col">Güncellendi (UTC)</th>
+                  <th scope="col">Order</th>
+                  <th scope="col">WooCommerce status</th>
+                  <th scope="col">Routing</th>
+                  <th scope="col">Manual review</th>
+                  <th scope="col">Rule flags</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Billing → shipping</th>
+                  <th scope="col">Updated (UTC)</th>
                 </tr>
               </thead>
               <tbody>
@@ -75,8 +75,8 @@ export default async function Orders({ searchParams }: PageProps<"/orders">) {
                   <tr key={row.order_id}>
                     <th scope="row">#{row.order_id}</th>
                     <td>{row.status}</td>
-                    <td>{row.route === null ? "İşlenmedi" : routes[row.route] ?? row.route}</td>
-                    <td>{row.needs_review ? "Gerekli" : "Gerekmiyor"}</td>
+                    <td>{row.route === null ? "Not processed" : routes[row.route] ?? row.route}</td>
+                    <td>{row.needs_review ? "Required" : "Not required"}</td>
                     <td>{row.flags.length === 0 ? "—" : row.flags.join(", ")}</td>
                     <td>{row.total} {row.currency}</td>
                     <td>{row.billing_country ?? "—"} → {row.shipping_country ?? "—"}</td>
@@ -87,7 +87,7 @@ export default async function Orders({ searchParams }: PageProps<"/orders">) {
             </table>
           </div>
           {page.next_before_id !== null && (
-            <Link href={`/orders?before_id=${page.next_before_id}`}>Daha eski siparişler</Link>
+            <Link href={`/orders?before_id=${page.next_before_id}`}>Older orders</Link>
           )}
         </>
       )}

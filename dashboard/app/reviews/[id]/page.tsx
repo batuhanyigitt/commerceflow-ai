@@ -13,6 +13,11 @@ type ReviewDetail = ReviewSummary & {
   } | null;
   decided_by: string | null;
   decision_reason: string | null;
+  woo_note:
+    | { state: "written"; note_id: number; written_at: string }
+    | { state: "pending"; attempts: number; last_error: string | null }
+    | { state: "failed"; error: string }
+    | { state: "off" | "not_decided" };
   order: {
     status: string;
     currency: string;
@@ -22,6 +27,24 @@ type ReviewDetail = ReviewSummary & {
     customer: { name: string | null; email: string | null };
   };
 };
+
+function wooNoteText(note: ReviewDetail["woo_note"] | undefined): string | null {
+  switch (note?.state) {
+    case "written":
+      return `WooCommerce note · Added to the order as a private note (note #${note.note_id}).`;
+    case "pending":
+      return note.last_error
+        ? `WooCommerce note · Waiting to be written; the last attempt failed: ${note.last_error}`
+        : "WooCommerce note · Waiting to be written.";
+    case "failed":
+      return `WooCommerce note · Could not be written: ${note.error} After fixing the cause, run: `
+        + "python -m commerceflow.cli review-notes --retry-failed";
+    case "off":
+      return "WooCommerce note · Off; the decision is recorded in CommerceFlow only.";
+    default:
+      return null;
+  }
+}
 
 export default async function ReviewDetailPage({ params }: PageProps<"/reviews/[id]">) {
   const { id } = await params;
@@ -35,32 +58,34 @@ export default async function ReviewDetailPage({ params }: PageProps<"/reviews/[
   if (review === null) {
     return (
       <main className={styles.main}>
-        <Link href="/">İnceleme kuyruğuna dön</Link>
-        <h1>İnceleme #{id}</h1>
-        <p role="alert">İnceleme bilgileri yüklenemedi.</p>
+        <Link href="/">Back to review queue</Link>
+        <h1>Review #{id}</h1>
+        <p role="alert">Could not load review details.</p>
       </main>
     );
   }
 
+  const wooNote = wooNoteText(review.woo_note);
+
   return (
     <main className={styles.main}>
-      <Link href="/">İnceleme kuyruğuna dön</Link>
-      <h1>İnceleme #{review.review_id}</h1>
+      <Link href="/">Back to review queue</Link>
+      <h1>Review #{review.review_id}</h1>
 
       <section className={styles.section} aria-labelledby="order-heading">
-        <h2 id="order-heading">Sipariş #{review.order_id}</h2>
+        <h2 id="order-heading">Order #{review.order_id}</h2>
         <dl className={styles.facts}>
-          <div><dt>Durum</dt><dd>{review.order.status}</dd></div>
-          <div><dt>Tutar</dt><dd>{review.order.total} {review.order.currency}</dd></div>
-          <div><dt>Fatura ülkesi</dt><dd>{review.order.billing_country || "—"}</dd></div>
-          <div><dt>Teslimat ülkesi</dt><dd>{review.order.shipping_country || "—"}</dd></div>
-          <div><dt>Müşteri</dt><dd>{review.order.customer.name || "—"}</dd></div>
-          <div><dt>E-posta</dt><dd>{review.order.customer.email || "—"}</dd></div>
+          <div><dt>Status</dt><dd>{review.order.status}</dd></div>
+          <div><dt>Amount</dt><dd>{review.order.total} {review.order.currency}</dd></div>
+          <div><dt>Billing country</dt><dd>{review.order.billing_country || "—"}</dd></div>
+          <div><dt>Shipping country</dt><dd>{review.order.shipping_country || "—"}</dd></div>
+          <div><dt>Customer</dt><dd>{review.order.customer.name || "—"}</dd></div>
+          <div><dt>Email</dt><dd>{review.order.customer.email || "—"}</dd></div>
         </dl>
       </section>
 
       <section className={styles.section} aria-labelledby="risk-heading">
-        <h2 id="risk-heading">Risk bayrakları</h2>
+        <h2 id="risk-heading">Risk flags</h2>
         {review.flags.length ? (
           <ul className={styles.detailList}>
             {review.flags.map((flag, index) => (
@@ -69,11 +94,11 @@ export default async function ReviewDetailPage({ params }: PageProps<"/reviews/[
               </li>
             ))}
           </ul>
-        ) : <p>Risk bayrağı yok.</p>}
+        ) : <p>No risk flags.</p>}
       </section>
 
       <section className={styles.section} aria-labelledby="ai-heading">
-        <h2 id="ai-heading">AI önerisi</h2>
+        <h2 id="ai-heading">AI recommendation</h2>
         {review.ai_result ? (
           <>
             <p>{review.ai_result.suggested_action} · Risk: {review.ai_result.risk_level}</p>
@@ -81,15 +106,16 @@ export default async function ReviewDetailPage({ params }: PageProps<"/reviews/[
               {review.ai_result.reasons.map((reason, index) => <li key={index}>{reason}</li>)}
             </ul>
           </>
-        ) : <p>Henüz bir öneri yok.</p>}
+        ) : <p>No recommendation yet.</p>}
       </section>
 
       <section className={styles.section} aria-labelledby="decision-heading">
-        <h2 id="decision-heading">Operatör kararı</h2>
+        <h2 id="decision-heading">Operator decision</h2>
         {review.status === "pending" ? <DecisionForm id={id} /> : (
           <>
-            <p>{review.status === "approved" ? "Onaylandı" : "Reddedildi"} · {review.decided_by ?? "—"}</p>
-            <p>{review.decision_reason || "Gerekçe kaydedilmemiş."}</p>
+            <p>{review.status === "approved" ? "Approved" : "Rejected"} · {review.decided_by ?? "—"}</p>
+            <p>{review.decision_reason || "No reason was recorded."}</p>
+            {wooNote && <p>{wooNote}</p>}
           </>
         )}
       </section>

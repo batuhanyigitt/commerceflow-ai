@@ -12,25 +12,25 @@ type EvalReports = {
 };
 
 const suites: Record<string, string> = {
-  orders: "Sipariş risk incelemesi",
-  triage: "Destek talebi sınıflandırma",
-  tools: "Araç çağırma",
+  orders: "Order risk review",
+  triage: "Support ticket triage",
+  tools: "Tool calling",
 };
 
-const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
+const percent = new Intl.NumberFormat("en-GB", { style: "percent", maximumFractionDigits: 1 });
 
 function modeLabel(mode: string) {
-  const kind = mode.startsWith("live") ? "canlı model" : "baseline (LLM yok)";
+  const kind = mode.startsWith("live") ? "live model" : "baseline (no LLM)";
   const notes = [
-    mode.includes("subset") ? "alt küme" : null,
-    mode.includes("partial") ? "yarıda kaldı" : null,
+    mode.includes("subset") ? "subset" : null,
+    mode.includes("partial") ? "incomplete" : null,
   ].filter(Boolean);
   return notes.length ? `${kind} · ${notes.join(", ")}` : kind;
 }
 
 function show(key: string, value: string | number | boolean | null) {
   if (value === null) return "—";
-  if (typeof value === "boolean") return value ? "evet" : "hayır";
+  if (typeof value === "boolean") return value ? "yes" : "no";
   if (typeof value === "number" && (key.endsWith("_rate") || key.endsWith("_accuracy"))) {
     return percent.format(value);
   }
@@ -42,16 +42,15 @@ export default async function Evals() {
 
   return (
     <main className={styles.main}>
-      <Link href="/">İnceleme kuyruğuna dön</Link>
-      <h1>Eval sonuçları</h1>
+      <Link href="/">Back to review queue</Link>
+      <h1>Evaluation results</h1>
       <p>
-        Her test seti ve mod için en yeni rapor. Baseline LLM kullanmaz ve CI&apos;da çalışır; canlı sonuçlar
-        ayrı etiketlenir.
+        Latest report for each suite and mode. CI runs the baseline, and live results are labeled separately.
       </p>
       {reports === null ? (
-        <p role="alert">Eval raporları yüklenemedi.</p>
+        <p role="alert">Could not load evaluation reports.</p>
       ) : reports.items.length === 0 ? (
-        <p>Henüz rapor yok. <code>make eval</code> çalıştır.</p>
+        <p>No reports yet. Run <code>make eval</code>.</p>
       ) : (
         reports.items.map((report) => (
           <section
@@ -70,7 +69,7 @@ export default async function Evals() {
                 </div>
               ))}
             </dl>
-            <p>Rapor: <code>{report.file}</code></p>
+            <p>Report: <code>{report.file}</code></p>
           </section>
         ))
       )}

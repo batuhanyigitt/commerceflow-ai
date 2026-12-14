@@ -84,3 +84,62 @@ def test_decision_rolls_back_when_audit_insert_fails(review_store, pending_revie
     assert review.decided_by is None
     assert review.decision_reason is None
     assert review.decided_at is None
+
+
+def note_job_row(store, review_id):
+    with store.pool.connection() as conn:
+        return conn.execute("SELECT kind, payload, status FROM jobs WHERE dedupe_key = %s",
+                            (f"woo_review_note:{review_id}",)).fetchone()
+
+
+def note_audit_rows(store, review_id):
+    with store.pool.connection() as conn:
+        return conn.execute(
+            "SELECT actor, details FROM audit_log WHERE entity_id = %s AND action = 'review.woo_note'",
+            (str(review_id),),
+        ).fetchall()
+
+
+def test_the_note_job_is_stored_with_the_decision(review_store, pending_review_id):
+    decide(review_store, pending_review_id, "reject", "operator-a", "Adres tutmuyor.", write_to_woo=True)
+    row = note_job_row(review_store, pending_review_id)
+    assert row == {"kind": "woo_review_note", "payload": {"review_id": pending_review_id}, "status": "queued"}
+
+
+def test_without_notes_the_decision_queues_nothing(review_store, pending_review_id):
+    decide(review_store, pending_review_id, "approve", "operator-a", "Sipariş incelendi.")
+    assert note_job_row(review_store, pending_review_id) is None
+
+
+def test_a_failed_job_insert_rolls_back_the_decision(review_store, pending_review_id, monkeypatch):
+    monkeypatch.setattr(postgres, "INSERT_JOB", postgres.INSERT_JOB.replace("%(kind)s", "NULL"))
+    with pytest.raises(NotNullViolation):
+        decide(review_store, pending_review_id, "reject", "operator-a", "Adres tutmuyor.", write_to_woo=True)
+    review = review_store.get_review(pending_review_id)
+    assert review is not None and review.status == "pending"
+
+
+def test_a_note_is_recorded_and_audited_once(review_store, pending_review_id):
+    assert review_store.record_review_note(pending_review_id, 905, True) is False  # not decided yet
+    decide(review_store, pending_review_id, "reject", "operator-a", "Adres tutmuyor.", write_to_woo=True)
+
+    assert review_store.record_review_note(pending_review_id, 905, True) is True
+    assert review_store.record_review_note(pending_review_id, 905, False) is False
+
+    review = review_store.get_review(pending_review_id)
+    assert review is not None and review.woo_note_id == 905 and review.woo_note_at is not None
+    rows = note_audit_rows(review_store, pending_review_id)
+    assert len(rows) == 1 and rows[0]["actor"] == "commerceflow"
+    assert rows[0]["details"]["note_id"] == 905 and rows[0]["details"]["created"] is True
+
+
+def test_dead_note_jobs_can_be_queued_again(review_store, pending_review_id):
+    decide(review_store, pending_review_id, "reject", "operator-a", "Adres tutmuyor.", write_to_woo=True)
+    job = review_store.get_job_by_dedupe_key(f"woo_review_note:{pending_review_id}")
+    assert job is not None
+    with review_store.pool.connection() as conn:
+        conn.execute("UPDATE jobs SET status = 'dead', attempts = 10 WHERE id = %s", (job.id,))
+
+    assert review_store.requeue_dead_jobs("woo_review_note") >= 1
+    again = review_store.get_job(job.id)
+    assert again is not None and (again.status, again.attempts) == ("queued", 0)

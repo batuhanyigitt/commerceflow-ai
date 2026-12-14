@@ -5,13 +5,13 @@ export function proxy(request: NextRequest) {
   const access = operatorAccess(request.headers.get("authorization"));
 
   if (access.status === 503) {
-    return new NextResponse("Operatör erişimi yapılandırılmamış.", {
+    return new NextResponse("Operator access is not configured.", {
       status: 503,
       headers: { "Cache-Control": "no-store" },
     });
   }
   if (access.status === 401) {
-    return new NextResponse("Operatör girişi gerekiyor.", {
+    return new NextResponse("Operator sign-in required.", {
       status: 401,
       headers: {
         "Cache-Control": "no-store",

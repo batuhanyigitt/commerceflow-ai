@@ -41,6 +41,7 @@ class InMemoryStore:
         self.tickets: dict[int, TicketRecord] = {}
         self._execution_ids = itertools.count(1)
         self.llm_calls: list[LLMCallRecord] = []
+        self.audit: list[dict[str, Any]] = []
 
     def ping(self) -> bool:
         return True
@@ -120,6 +121,37 @@ class InMemoryStore:
         with self._lock:
             review = self.reviews[review_id]
             review.ai_status, review.ai_result, review.ai_error = ai_status, ai_result, ai_error
+
+    def decide_review(
+        self, review_id: int, status: str, reviewer: str, reason: str,
+        correlation_id: str | None = None, follow_up: NewJob | None = None,
+    ) -> ReviewRecord | None:
+        if status not in {"approved", "rejected"}:
+            raise ValueError("review status must be approved or rejected")
+        with self._lock:  # one step, like the transaction in PostgresStore
+            review = self.reviews.get(review_id)
+            if review is None or review.status != "pending":
+                return None
+            review.status, review.decided_by, review.decision_reason = status, reviewer, reason
+            review.decided_at = _now()
+            self.audit.append({"actor": reviewer, "action": f"review.{status}", "entity_id": str(review_id),
+                               "correlation_id": correlation_id,
+                               "details": {"order_id": review.order_external_id, "decision": status}})
+            if follow_up is not None:
+                self.enqueue_job(follow_up)
+            return ReviewRecord(**vars(review))
+
+    def record_review_note(self, review_id: int, note_id: int, created: bool) -> bool:
+        with self._lock:
+            review = self.reviews.get(review_id)
+            if review is None or review.woo_note_id is not None or review.status not in ("approved", "rejected"):
+                return False
+            review.woo_note_id, review.woo_note_at = note_id, _now()
+            self.audit.append({"actor": "commerceflow", "action": "review.woo_note", "entity_id": str(review_id),
+                               "correlation_id": None,
+                               "details": {"order_id": review.order_external_id, "note_id": note_id,
+                                           "created": created}})
+            return True
 
     def request_review_ai(self, review_id: int, job: NewJob, *, retry_failed: bool = False) -> int | None:
         allowed = ("not_requested", "failed") if retry_failed else ("not_requested",)
@@ -214,6 +246,19 @@ class InMemoryStore:
                     job.last_error = "lock expired (worker crashed or hung)"
                     count += 1
             return count
+
+    def get_job_by_dedupe_key(self, dedupe_key: str) -> Job | None:
+        with self._lock:
+            job_id = self._dedupe.get(dedupe_key)
+            return Job(**vars(self.jobs[job_id])) if job_id is not None else None
+
+    def requeue_dead_jobs(self, kind: str) -> int:
+        with self._lock:
+            dead = [j for j in self.jobs.values() if j.kind == kind and j.status == "dead"]
+            for job in dead:
+                job.status, job.attempts, job.run_after = "queued", 0, _now()
+                job.locked_by, job.locked_at = None, None
+            return len(dead)
 
     def get_job(self, job_id: int) -> Job | None:
         job = self.jobs.get(job_id)

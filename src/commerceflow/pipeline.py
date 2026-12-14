@@ -17,11 +17,13 @@ from typing import Any
 from commerceflow.domain.models import NormalizedOrder
 from commerceflow.domain.normalize import InvalidOrderPayload, normalize_payload
 from commerceflow.domain.rules import RuleConfig, RuleResult, evaluate
+from commerceflow.integrations.woo_notes import WooReviewNotes
 from commerceflow.jobs.retry import PermanentError
 from commerceflow.jobs.worker import Handler
 from commerceflow.llm.base import LLMError, LLMInvalidOutput, LLMProvider, LLMRefusal
 from commerceflow.llm.redact import PIILeakError
 from commerceflow.review.service import PROMPT_VERSION, ReviewService
+from commerceflow.review.woo_note import NOTE_JOB, build_note, note_marker
 from commerceflow.security.webhook import verify
 from commerceflow.store.base import EventRecord, NewJob, Store
 from commerceflow.triage.service import TRIAGE_PROMPT_VERSION, TicketIn, TriageService, draft_warnings
@@ -219,9 +221,29 @@ def run_triage(store: Store, service: TriageService, ticket_id: int) -> None:
     })
 
 
+def write_review_note(store: Store, notes: WooReviewNotes, review_id: int) -> None:
+    """Puts the decision on the WooCommerce order as a private note. Safe to run twice: the endpoint
+    finds the earlier note by its marker instead of adding another."""
+    review = store.get_review(review_id)
+    if review is None:
+        raise PermanentError(f"review {review_id} not found")
+    if review.woo_note_id is not None:
+        return
+    try:
+        text = build_note(review)
+    except ValueError as exc:
+        raise PermanentError(str(exc)) from exc
+    result = notes.add_review_note(review.order_external_id, note_marker(review.id), text)
+    store.record_review_note(review.id, result.note_id, result.created)
+    log.info("review %s: WooCommerce note %s on order %s (%s)", review.id, result.note_id,
+             review.order_external_id, "added" if result.created else "already there")
+
+
 def build_handlers(store: Store, rule_config: RuleConfig | None = None, *,
-                   provider: LLMProvider | None = None) -> dict[str, Handler]:
-    """provider=None: rules only. No AI jobs are queued, so none can fail for lack of a handler."""
+                   provider: LLMProvider | None = None,
+                   notes: WooReviewNotes | None = None) -> dict[str, Handler]:
+    """provider=None: rules only. No AI jobs are queued, so none can fail for lack of a handler.
+    notes=None: decisions stay in CommerceFlow; the API queues no note jobs when WOO_NOTES_* is unset."""
 
     def handle_process_order(payload: dict[str, Any]) -> None:
         process_order(store, _job_int(payload, "external_id"), rule_config, request_ai=provider is not None)
@@ -240,4 +262,11 @@ def build_handlers(store: Store, rule_config: RuleConfig | None = None, *,
             run_triage(store, triage_service, _job_int(payload, "ticket_id"))
 
         handlers["triage_ticket"] = handle_triage
+    if notes is not None:
+        writer = notes
+
+        def handle_review_note(payload: dict[str, Any]) -> None:
+            write_review_note(store, writer, _job_int(payload, "review_id"))
+
+        handlers[NOTE_JOB] = handle_review_note
     return handlers
