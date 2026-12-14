@@ -254,6 +254,7 @@ def cmd_eval(settings: Settings, args: argparse.Namespace) -> int:
             args.min_schema_validity,
             live_provider=build_provider(settings) if args.live else None,
             limit=args.limit,
+            pricing=Pricing(settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok) if args.live else None,
         )
 
     if args.repeat < 1:

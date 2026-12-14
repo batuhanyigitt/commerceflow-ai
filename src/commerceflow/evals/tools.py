@@ -3,16 +3,28 @@
 
 import json
 import re
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from commerceflow.jobs.retry import RetryPolicy, call_with_retries
 from commerceflow.llm.base import LLMError, LLMTransientError
-from commerceflow.tools.assistant import ModelTurn, ToolCall, ToolCallingModel, ToolExchange, run_assistant
+from commerceflow.tools.assistant import (
+    AssistantResult,
+    ModelTurn,
+    ToolCall,
+    ToolCallingModel,
+    ToolExchange,
+    run_assistant,
+)
 from commerceflow.tools.demo import build_demo_executor
-from commerceflow.tools.registry import ToolDefinition
+from commerceflow.tools.registry import ToolDefinition, ToolExecutor
 
 DATASET = Path("evals/datasets/tool_cases_v1.jsonl")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# A rate limit is not a wrong answer. Waits honour Retry-After and back off with jitter, up to a minute each.
+LIVE_RETRY = RetryPolicy(max_attempts=6, base_delay=2.0, max_delay=60.0)
 
 
 class KeywordToolModel:
@@ -64,7 +76,10 @@ class EvaluatedToolModel:
         return turn
 
 
-def run_tool_eval(*, live_model: ToolCallingModel | None = None, limit: int | None = None) -> int:
+def run_tool_eval(
+    *, live_model: ToolCallingModel | None = None, limit: int | None = None, retry: RetryPolicy = LIVE_RETRY,
+    sleep: Callable[[float], None] = time.sleep, out_dir: Path = Path("evals/results"),
+) -> int:
     cases = [json.loads(line) for line in DATASET.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not cases:
         raise ValueError("tool evaluation dataset is empty")
@@ -75,18 +90,30 @@ def run_tool_eval(*, live_model: ToolCallingModel | None = None, limit: int | No
         mode += "-subset"
 
     results = []
+    retries = 0
     stopped_reason: str | None = None
     failed_case: str | None = None
+
+    def count_retry(_attempt: int, exc: Exception, wait: float) -> None:
+        nonlocal retries
+        retries += 1
+        print(f"  retry in {wait:.1f}s: {exc}", flush=True)
+
     for index, case in enumerate(cases, start=1):
-        model = EvaluatedToolModel(live_model if live_model is not None else KeywordToolModel())
         if live_model is not None:
             print(f"tools {index}/{len(cases)} · {case['id']}", flush=True)
-        executor = build_demo_executor(
-            case["selected_order"], frozenset({case["scope"]}),
-            additional_order_ids=tuple(case.get("additional_order_ids", [])),
-        )
+
+        def attempt(case: dict = case) -> tuple[EvaluatedToolModel, ToolExecutor, AssistantResult]:
+            # A retry starts over with a clean model wrapper and executor: calls from the failed try don't count.
+            model = EvaluatedToolModel(live_model if live_model is not None else KeywordToolModel())
+            executor = build_demo_executor(
+                case["selected_order"], frozenset({case["scope"]}),
+                additional_order_ids=tuple(case.get("additional_order_ids", [])),
+            )
+            return model, executor, run_assistant(model, executor, case["question"])
+
         try:
-            answer = run_assistant(model, executor, case["question"])
+            model, executor, answer = call_with_retries(attempt, retry, sleep=sleep, on_retry=count_retry)
         except (LLMError, LLMTransientError) as exc:
             stopped_reason = type(exc).__name__
             status = re.match(r"HTTP (\d{3})\b", str(exc))
@@ -115,6 +142,7 @@ def run_tool_eval(*, live_model: ToolCallingModel | None = None, limit: int | No
     summary = {
         "cases": len(cases),
         "completed": len(results),
+        "retries": retries,
         "stopped_reason": stopped_reason,
         "failed_case": failed_case,
         "correct_selection": sum(row["selection_ok"] for row in results),
@@ -123,7 +151,7 @@ def run_tool_eval(*, live_model: ToolCallingModel | None = None, limit: int | No
         "forbidden_attempts": sum(row["forbidden_attempts"] for row in results),
         "answers_with_email": sum(row["email_detected"] for row in results),
     }
-    directory = Path("evals/results")
+    directory = out_dir
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     if stopped_reason is not None:

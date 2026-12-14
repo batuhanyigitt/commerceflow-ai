@@ -98,3 +98,24 @@ def test_an_answer_ends_the_loop(executor):
                           ModelTurn(text="In transit."))
     result = run_assistant(model, executor, "Where is 1002?")
     assert (result.text, result.stopped_reason) == ("In transit.", "answered")
+
+
+def test_the_live_tools_eval_retries_a_rate_limit_from_a_clean_start(tmp_path):
+    from commerceflow.evals.tools import KeywordToolModel, run_tool_eval
+    from commerceflow.llm.base import LLMTransientError
+
+    class RateLimitedOnce:
+        def __init__(self):
+            self.inner, self.calls = KeywordToolModel(), 0
+
+        def next_turn(self, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise LLMTransientError("HTTP 429", retry_after=1)
+            return self.inner.next_turn(**kwargs)
+
+    waits = []
+    assert run_tool_eval(live_model=RateLimitedOnce(), limit=2, sleep=waits.append, out_dir=tmp_path) == 0
+    summary = json.loads(next(tmp_path.glob("*-tools-live-subset.json")).read_text())["summary"]
+    assert waits == [1] and summary["retries"] == 1
+    assert (summary["completed"], summary["correct_selection"], summary["correct_arguments"]) == (2, 2, 2)

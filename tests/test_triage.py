@@ -106,3 +106,40 @@ def test_the_keyword_baseline_keeps_the_contract_on_every_ticket():
     assert len(results) == 30
     german = [r for r, out in zip(rows, results, strict=True) if r["expected"]["language"] == "de"]
     assert all(service.triage(TicketIn(subject=r["subject"], body=r["body"])).language == "de" for r in german)
+
+
+def test_the_live_eval_waits_out_rate_limits_and_measures_cost(tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    import commerceflow.evals.triage as triage_eval
+    from commerceflow.llm.metering import Pricing
+
+    monkeypatch.setattr(triage_eval, "DATASET", DATASET)
+    calls = itertools.count()
+    baseline = TriageBaselineProvider()
+
+    def responder(system, user, name):
+        if next(calls) < 2:  # two rate limits on the first ticket
+            return LLMTransientError("HTTP 429", retry_after=1)
+        return baseline.complete_json(system=system, user=user, schema={}, schema_name=name).data
+
+    waits = []
+    code = triage_eval.run_triage_eval(live_provider=FakeProvider(responder), limit=3, sleep=waits.append,
+                                       pricing=Pricing(Decimal("1"), Decimal("2")), out_dir=tmp_path)
+    assert code == 0 and waits == [1, 1]  # Retry-After is honoured
+    summary = json.loads(next(tmp_path.glob("*-triage-live-subset.json")).read_text())["summary"]
+    assert (summary["attempted"], summary["retries"], summary["stopped_reason"]) == (3, 2, None)
+    assert summary["cost_estimate"] is not None and summary["latency_ms_p50"] is not None
+
+
+def test_the_live_eval_stops_cleanly_when_the_rate_limit_never_lifts(tmp_path, monkeypatch):
+    import commerceflow.evals.triage as triage_eval
+    from commerceflow.jobs.retry import RetryPolicy
+
+    monkeypatch.setattr(triage_eval, "DATASET", DATASET)
+    code = triage_eval.run_triage_eval(
+        live_provider=FakeProvider(lambda s, u, n: LLMTransientError("HTTP 429")), limit=2,
+        retry=RetryPolicy(max_attempts=3, base_delay=0), sleep=lambda _: None, out_dir=tmp_path)
+    assert code == 2
+    summary = json.loads(next(tmp_path.glob("*-triage-live-subset-partial.json")).read_text())["summary"]
+    assert (summary["retries"], summary["stopped_reason"]) == (2, "LLMTransientError (HTTP 429)")
