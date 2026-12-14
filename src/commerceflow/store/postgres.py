@@ -426,11 +426,19 @@ class PostgresStore:
 
         return review
 
-    def record_review_note(self, review_id: int, note_id: int, created: bool) -> bool:
+    def record_review_note(self, review_id: int, note_id: int, created: bool,
+                           *, hold_from: datetime | None = None) -> bool:
         with self.pool.connection() as conn, conn.transaction():
             row = conn.execute(RECORD_REVIEW_NOTE, {"id": review_id, "note_id": note_id}).fetchone()
             if row is None:
                 return False
+            if hold_from is not None:
+                conn.execute(
+                    """UPDATE orders SET status = 'on-hold', data = jsonb_set(data, '{status}', '"on-hold"'),
+                                         updated_at = now()
+                       WHERE external_id = %s AND modified_at = %s AND status IN ('pending', 'processing')""",
+                    (row["order_external_id"], hold_from),
+                )
             conn.execute(INSERT_REVIEW_AUDIT, {
                 "actor": "commerceflow",
                 "action": "review.woo_note",

@@ -204,7 +204,8 @@ class Store(Protocol):
         """Gives dead jobs of one kind a fresh set of attempts, e.g. after an outage. Returns how many."""
         ...
 
-    def record_review_note(self, review_id: int, note_id: int, created: bool) -> bool:
+    def record_review_note(self, review_id: int, note_id: int, created: bool,
+                           *, hold_from: datetime | None = None) -> bool:
         """Stores the WooCommerce note id and audits it, once. False if it was already recorded."""
         ...
 

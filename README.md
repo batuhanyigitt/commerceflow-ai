@@ -343,8 +343,9 @@ The dashboard in development: `cd dashboard && npm install && npm run dev`, with
    The order admin screen shows the last synced decision under **CommerceFlow AI**. New notes include the
    AI recommendation and risk level when available. The local sandbox links to the matching dashboard review.
    To show that link on another installation, set `COMMERCEFLOW_DASHBOARD_URL` in its WordPress configuration.
-   The note records the decision only; the order's status is not changed. For decisions made before notes were
-   on: `python -m commerceflow.cli review-notes --backfill`.
+   New rejections put eligible WooCommerce orders in **On hold** and sync that status back to CommerceFlow.
+   Approvals and backfilled notes leave the order status intact.
+   For decisions made before notes were on, run `python -m commerceflow.cli review-notes --backfill`.
 
 The sandbox is for local use only (`WP_ENVIRONMENT_TYPE=local`, plain HTTP). Never expose it publicly.
 
@@ -440,8 +441,8 @@ tests/                   unit, api/, db/
   a real theme needs its own selectors, and multi-currency checkout needs a currency plugin.
 - The live triage and tool-calling evals are not measured yet (the first runs hit a rate limit). Live tool calling
   is implemented for OpenAI only.
-- A decision becomes a note on the order; it does not change the order's status in WooCommerce. Holding or
-  cancelling an order stays a manual step in wp-admin.
+- A new rejection can hold a pending or processing order. Releasing the hold or cancelling the order stays
+  an operator step in wp-admin.
 - The dashboard has one operator account (HTTP Basic, from `.env`) and is meant for localhost. A deployment on the
   internet needs HTTPS and a real identity provider in front of it.
 

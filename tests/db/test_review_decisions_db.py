@@ -103,7 +103,8 @@ def note_audit_rows(store, review_id):
 def test_the_note_job_is_stored_with_the_decision(review_store, pending_review_id):
     decide(review_store, pending_review_id, "reject", "operator-a", "Adres tutmuyor.", write_to_woo=True)
     row = note_job_row(review_store, pending_review_id)
-    assert row == {"kind": "woo_review_note", "payload": {"review_id": pending_review_id}, "status": "queued"}
+    assert row == {"kind": "woo_review_note",
+                   "payload": {"review_id": pending_review_id, "hold_order": True}, "status": "queued"}
 
 
 def test_without_notes_the_decision_queues_nothing(review_store, pending_review_id):

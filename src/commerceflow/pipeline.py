@@ -23,7 +23,7 @@ from commerceflow.jobs.worker import Handler
 from commerceflow.llm.base import LLMError, LLMInvalidOutput, LLMProvider, LLMRefusal
 from commerceflow.llm.redact import PIILeakError
 from commerceflow.review.service import PROMPT_VERSION, ReviewService
-from commerceflow.review.woo_note import NOTE_JOB, build_note, note_marker
+from commerceflow.review.woo_note import NOTE_JOB, build_note, note_dedupe_key, note_marker
 from commerceflow.security.webhook import verify
 from commerceflow.store.base import EventRecord, NewJob, Store
 from commerceflow.triage.service import TRIAGE_PROMPT_VERSION, TicketIn, TriageService, draft_warnings
@@ -63,6 +63,33 @@ def compute_event_id(topic: str, order: NormalizedOrder) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
 
 
+def is_hold_confirmation(store: Store, order: NormalizedOrder, payload: dict[str, Any]) -> bool:
+    metadata = payload.get("meta_data")
+    if order.status != "on-hold" or not isinstance(metadata, list):
+        return False
+    for item in metadata:
+        if not isinstance(item, dict) or item.get("key") != "commerceflow_hold_review_id":
+            continue
+        marker = str(item.get("value", ""))
+        if not marker.isascii() or not marker.isdecimal() or len(marker) > 18:
+            return False
+        review = store.get_review(int(marker))
+        if review is None or review.status != "rejected" or review.order_external_id != order.external_id:
+            return False
+        previous = store.get_order(order.external_id)
+        if previous is None:
+            return False
+        job = store.get_job_by_dedupe_key(note_dedupe_key(review.id))
+        if job is None or job.payload.get("hold_order") is not True:
+            return False
+        if previous.status != "on-hold" and job.status not in {"queued", "running"}:
+            return False
+        fields = {"status", "modified_at"}
+        prior_state = NormalizedOrder.model_validate(previous.data).model_dump(exclude=fields)
+        return prior_state == order.model_dump(exclude=fields)
+    return False
+
+
 def ingest_order_payload(store: Store, topic: str, payload: Any, delivery_id: str | None = None) -> IngestResult:
     """Shared by webhooks (after the signature check) and reconciliation (pulled from the REST API)."""
     try:
@@ -78,7 +105,7 @@ def ingest_order_payload(store: Store, topic: str, payload: Any, delivery_id: st
     # The job is written in the SAME transaction as the event: never an event without its job.
     job = NewJob("process_order", {"external_id": order.external_id, "event_id": event_id},
                  dedupe_key=f"process_order:{event_id}")
-    outcome = store.ingest_order_event(event, order, job)
+    outcome = store.ingest_order_event(event, order, None if is_hold_confirmation(store, order, payload) else job)
     if not outcome.inserted:
         return IngestResult(IngestStatus.DUPLICATE, event_id, order.external_id)
     if not outcome.order_applied:
@@ -221,7 +248,7 @@ def run_triage(store: Store, service: TriageService, ticket_id: int) -> None:
     })
 
 
-def write_review_note(store: Store, notes: WooReviewNotes, review_id: int) -> None:
+def write_review_note(store: Store, notes: WooReviewNotes, review_id: int, *, hold_order: bool = False) -> None:
     """Puts the decision on the WooCommerce order as a private note. Safe to run twice: the endpoint
     finds the earlier note by its marker instead of adding another."""
     review = store.get_review(review_id)
@@ -233,8 +260,11 @@ def write_review_note(store: Store, notes: WooReviewNotes, review_id: int) -> No
         text = build_note(review)
     except ValueError as exc:
         raise PermanentError(str(exc)) from exc
-    result = notes.add_review_note(review.order_external_id, note_marker(review.id), text)
-    store.record_review_note(review.id, result.note_id, result.created)
+    hold_order = hold_order and review.status == "rejected"
+    previous = store.get_order(review.order_external_id) if hold_order else None
+    result = notes.add_review_note(review.order_external_id, note_marker(review.id), text, hold_order=hold_order)
+    hold_from = previous.modified_at if previous is not None and result.order_on_hold else None
+    store.record_review_note(review.id, result.note_id, result.created, hold_from=hold_from)
     log.info("review %s: WooCommerce note %s on order %s (%s)", review.id, result.note_id,
              review.order_external_id, "added" if result.created else "already there")
 
@@ -266,7 +296,8 @@ def build_handlers(store: Store, rule_config: RuleConfig | None = None, *,
         writer = notes
 
         def handle_review_note(payload: dict[str, Any]) -> None:
-            write_review_note(store, writer, _job_int(payload, "review_id"))
+            write_review_note(store, writer, _job_int(payload, "review_id"),
+                              hold_order=payload.get("hold_order") is True)
 
         handlers[NOTE_JOB] = handle_review_note
     return handlers

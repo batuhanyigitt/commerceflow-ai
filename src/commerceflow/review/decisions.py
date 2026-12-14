@@ -21,10 +21,13 @@ class DecisionStore(Protocol):
     ) -> ReviewRecord | None: ...
 
 
-def note_job(review_id: int) -> NewJob:
+def note_job(review_id: int, *, hold_order: bool = False) -> NewJob:
     """Writes the decision onto the WooCommerce order. If the store stays unreachable through 10 attempts
     with backoff (several minutes), the job is dead; `cli review-notes --retry-failed` queues it again."""
-    return NewJob(NOTE_JOB, {"review_id": review_id}, dedupe_key=note_dedupe_key(review_id), max_attempts=10)
+    payload = {"review_id": review_id}
+    if hold_order:
+        payload["hold_order"] = True
+    return NewJob(NOTE_JOB, payload, dedupe_key=note_dedupe_key(review_id), max_attempts=10)
 
 
 def decide(
@@ -47,7 +50,7 @@ def decide(
     if correlation_id is not None and not 1 <= len(correlation_id) <= 128:
         raise DecisionError("correlation_id must be between 1 and 128 characters")
 
-    follow_up = note_job(review_id) if write_to_woo else None
+    follow_up = note_job(review_id, hold_order=decision == "reject") if write_to_woo else None
     record = store.decide_review(review_id, statuses[decision], reviewer, reason, correlation_id, follow_up)
     if record is None:
         raise ReviewConflict(f"review {review_id} not found or already decided")

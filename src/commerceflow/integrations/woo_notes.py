@@ -1,8 +1,8 @@
-"""Writes review decisions onto WooCommerce orders as private notes: the app's only write to the store.
+"""Writes private decision notes and holds eligible rejected WooCommerce orders.
 
 It talks to one endpoint, added by woo/mu-plugins/commerceflow-review-notes.php, with its own credentials (a
-user with the "CommerceFlow note writer" role). That user can add review notes and nothing else: WooCommerce's
-own notes API would need publish_shop_orders, which also allows creating orders and refunds.
+user with the "CommerceFlow note writer" role). The endpoint limits status changes to an order hold for a
+rejection. WooCommerce's own notes API would need publish_shop_orders, which also allows creating orders and refunds.
 
 No retry loop here: the note is written by a job, and the worker retries transient failures with backoff.
 """
@@ -30,6 +30,7 @@ HINTS = {
 class NoteResult:
     note_id: int
     created: bool  # False: a note with the same marker was already there, nothing was added
+    order_on_hold: bool = False
 
 
 class WooReviewNotes:
@@ -40,10 +41,13 @@ class WooReviewNotes:
         self.transport = transport
         self.timeout = timeout
 
-    def add_review_note(self, order_id: int, marker: str, note: str) -> NoteResult:
+    def add_review_note(self, order_id: int, marker: str, note: str, *, hold_order: bool = False) -> NoteResult:
         url = self.base + ROUTE.format(order_id=order_id)
+        payload: dict[str, str | bool] = {"marker": marker, "note": note}
+        if hold_order:
+            payload["hold_order"] = True
         try:
-            resp = self.transport.request("POST", url, json={"marker": marker, "note": note},
+            resp = self.transport.request("POST", url, json=payload,
                                           auth=self.auth, timeout=self.timeout)
         except TransportError as exc:  # includes timeouts: the note may or may not exist; the retry finds out
             raise TransientError(f"network error: {exc}") from exc
@@ -53,7 +57,10 @@ class WooReviewNotes:
             raise WooApiError(resp.status, _explain(resp.status, resp.text(300)))
         try:
             data = resp.json()
-            return NoteResult(note_id=int(data["note_id"]), created=bool(data["created"]))
+            if hold_order and data.get("hold_acknowledged") is not True:
+                raise ValueError("WooCommerce did not acknowledge the hold request")
+            return NoteResult(note_id=int(data["note_id"]), created=bool(data["created"]),
+                              order_on_hold=hold_order and data.get("order_status") == "on-hold")
         except (ValueError, KeyError, TypeError) as exc:
             raise WooApiError(resp.status, f"unexpected response: {resp.text(200)}") from exc
 

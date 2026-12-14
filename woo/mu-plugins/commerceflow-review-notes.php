@@ -41,6 +41,7 @@ add_action('rest_api_init', function () {
             'order_id' => ['type' => 'integer', 'required' => true, 'minimum' => 1],
             'marker' => ['type' => 'string', 'required' => true],
             'note' => ['type' => 'string', 'required' => true],
+            'hold_order' => ['type' => 'boolean', 'default' => false],
         ],
     ]);
 });
@@ -140,11 +141,17 @@ function commerceflow_add_review_note($request)
 
     $marker = (string) $request['marker'];
     $note = sanitize_textarea_field((string) $request['note']);
+    $hold = (bool) $request['hold_order'];
     if (!preg_match(COMMERCEFLOW_NOTE_MARKER, $marker)) {
         return new WP_Error('commerceflow_bad_marker', 'The marker must look like [CommerceFlow review #123].', ['status' => 400]);
     }
     if (strpos($note, $marker) !== 0 || strlen($note) > COMMERCEFLOW_NOTE_MAX_BYTES) {
         return new WP_Error('commerceflow_bad_note', 'The note must start with its marker and be at most 6000 bytes.', ['status' => 400]);
+    }
+
+    $summary = $hold ? commerceflow_parse_review_note($note) : null;
+    if ($hold && ($summary === null || $summary['decision'] !== 'Rejected')) {
+        return new WP_Error('commerceflow_hold_requires_rejection', 'A hold requires a rejection note.', ['status' => 400]);
     }
 
     $order = wc_get_order((int) $request['order_id']);
@@ -154,7 +161,23 @@ function commerceflow_add_review_note($request)
 
     foreach (wc_get_order_notes(['order_id' => $order->get_id()]) as $existing) {
         if (strpos((string) $existing->content, $marker) === 0) {
-            return new WP_REST_Response(['note_id' => (int) $existing->id, 'created' => false], 200);
+            return new WP_REST_Response([
+                'note_id' => (int) $existing->id, 'created' => false,
+                'order_status' => $order->get_status(), 'hold_acknowledged' => $hold,
+            ], 200);
+        }
+    }
+
+    if ($hold && $order->has_status(['pending', 'processing'])) {
+        $order->update_meta_data('commerceflow_hold_review_id', $summary['id']);
+        add_filter('woocommerce_email_enabled_customer_on_hold_order', '__return_false', PHP_INT_MAX);
+        try {
+            $updated = $order->update_status('on-hold', '', false);
+        } finally {
+            remove_filter('woocommerce_email_enabled_customer_on_hold_order', '__return_false', PHP_INT_MAX);
+        }
+        if (!$updated) {
+            return new WP_Error('commerceflow_hold_failed', 'Could not put the order on hold.', ['status' => 503]);
         }
     }
 
@@ -163,5 +186,8 @@ function commerceflow_add_review_note($request)
     if (!$note_id) {
         return new WP_Error('commerceflow_note_failed', 'Could not add the note.', ['status' => 500]);
     }
-    return new WP_REST_Response(['note_id' => (int) $note_id, 'created' => true], 201);
+    return new WP_REST_Response([
+        'note_id' => (int) $note_id, 'created' => true,
+        'order_status' => $order->get_status(), 'hold_acknowledged' => $hold,
+    ], 201);
 }

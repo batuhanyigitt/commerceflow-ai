@@ -39,7 +39,7 @@ def build_note(review: ReviewRecord) -> str:
     codes = [str(flag["code"]) for flag in review.flags if flag.get("code")]
     if codes:
         lines.append(f"Rule flags: {', '.join(codes)}.")
-    lines.append("Recorded by CommerceFlow. No change was made to the order.")
+    lines.append("Recorded by CommerceFlow.")
     note = "\n".join(lines)
     if len(note.encode()) > MAX_NOTE_BYTES:
         raise ValueError(f"review {review.id}: the note is longer than {MAX_NOTE_BYTES} bytes")

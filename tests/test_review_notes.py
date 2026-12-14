@@ -13,7 +13,7 @@ from commerceflow.integrations.woo_client import WooApiError
 from commerceflow.integrations.woo_notes import WooReviewNotes
 from commerceflow.jobs.retry import TransientError
 from commerceflow.jobs.worker import Worker, run_until_idle
-from commerceflow.pipeline import build_handlers
+from commerceflow.pipeline import build_handlers, ingest_order_payload
 from commerceflow.review.decisions import decide, queue_missing_notes
 from commerceflow.review.woo_note import MAX_NOTE_BYTES, NOTE_JOB, build_note, note_dedupe_key, note_marker
 from commerceflow.store.base import ReviewRecord
@@ -41,15 +41,16 @@ class FakeShop:
             return item
         order_id = int(req.url.split("/orders/")[1].split("/")[0])
         marker, note = req.json["marker"], req.json["note"]
+        hold = {"hold_acknowledged": True, "order_status": "on-hold"} if req.json.get("hold_order") else {}
         for note_id, text in self.notes.get(order_id, []):
             if text.startswith(marker):
-                return json_response({"note_id": note_id, "created": False})
+                return json_response({"note_id": note_id, "created": False, **hold})
         self.next_id += 1
         self.notes.setdefault(order_id, []).append((self.next_id, note))
         if self.lose_next_response:
             self.lose_next_response = False
             raise TransportTimeout("read timed out")
-        return json_response({"note_id": self.next_id, "created": True}, status=201)
+        return json_response({"note_id": self.next_id, "created": True, **hold}, status=201)
 
 
 class Clock:
@@ -97,7 +98,7 @@ def test_the_note_starts_with_its_marker_and_says_what_was_decided() -> None:
     assert "Reason: Address mismatch confirmed with the customer." in note
     assert "Rule flags: HIGH_VALUE." in note and "AI suggestion: hold." in note
     assert "\nAI suggestion: hold.\nAI risk level: high.\nReason:" in note
-    assert "No change was made to the order." in note
+    assert "Recorded by CommerceFlow." in note
 
 
 def test_the_note_time_is_utc_whatever_the_database_session_timezone() -> None:
@@ -169,7 +170,7 @@ def test_setup_mistakes_are_permanent_errors_that_say_what_to_fix(status: int, c
 def test_a_decision_queues_one_note_job_only_when_notes_are_on(store: InMemoryStore) -> None:
     decide(store, 1, "reject", "anna", "Address mismatch.", write_to_woo=True)
     job = store.get_job_by_dedupe_key(note_dedupe_key(1))
-    assert job is not None and job.kind == NOTE_JOB and job.payload == {"review_id": 1}
+    assert job is not None and job.kind == NOTE_JOB and job.payload == {"review_id": 1, "hold_order": True}
 
     other = InMemoryStore()
     review_id, _ = other.open_review(1001, [{"code": "HIGH_VALUE"}])
@@ -204,6 +205,20 @@ def test_a_store_outage_is_retried_and_still_gives_one_note(store: InMemoryStore
         clock.now += timedelta(hours=1)  # past any backoff
     assert [o.outcome for o in outcomes] == ["retry", "retry", "succeeded"]
     assert len(shop.notes[1026]) == 1
+
+
+def test_rejected_order_syncs_hold_without_reopening_review(store, order_payloads):
+    payload = {**order_payloads[1026], "status": "processing"}
+    ingest_order_payload(store, "order.created", payload)
+    decide(store, 1, "reject", "anna", "Address mismatch.", write_to_woo=True)
+    _, transport = run(store, FakeShop())
+    assert transport.requests[0].json["hold_order"] is True
+    assert store.get_order(1026).status == "on-hold"
+    confirmation = {**payload, "status": "on-hold",
+                    "meta_data": [{"key": "commerceflow_hold_review_id", "value": "1"}]}
+    assert ingest_order_payload(store, "order.updated", confirmation).job_id is None
+    changed = {**confirmation, "customer_note": "New information for the reviewer"}
+    assert ingest_order_payload(store, "order.updated", changed).job_id is not None
 
 
 def test_a_lost_response_does_not_add_a_second_note(store: InMemoryStore) -> None:

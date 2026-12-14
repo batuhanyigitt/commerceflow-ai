@@ -141,12 +141,17 @@ class InMemoryStore:
                 self.enqueue_job(follow_up)
             return ReviewRecord(**vars(review))
 
-    def record_review_note(self, review_id: int, note_id: int, created: bool) -> bool:
+    def record_review_note(self, review_id: int, note_id: int, created: bool,
+                           *, hold_from: datetime | None = None) -> bool:
         with self._lock:
             review = self.reviews.get(review_id)
             if review is None or review.woo_note_id is not None or review.status not in ("approved", "rejected"):
                 return False
             review.woo_note_id, review.woo_note_at = note_id, _now()
+            order = self.orders.get(review.order_external_id)
+            if order is not None and order.modified_at == hold_from and order.status in ("pending", "processing"):
+                order.status = "on-hold"
+                order.data["status"] = "on-hold"
             self.audit.append({"actor": "commerceflow", "action": "review.woo_note", "entity_id": str(review_id),
                                "correlation_id": None,
                                "details": {"order_id": review.order_external_id, "note_id": note_id,
