@@ -26,11 +26,11 @@ class TriageBaselineProvider:
     def complete_json(self, *, system: str, user: str, schema: dict, schema_name: str) -> LLMResult:
         view = json.loads(user.split("<ticket>\n", 1)[1].rsplit("\n</ticket>", 1)[0])
         text = f"{view['subject']} {view['body']}".casefold()
-        if re.search(r"[ğış]|\\b(iade|kartımdan|siparişim|paketim)\\b", text):
+        if re.search(r"[ğış]|\b(iade|kartımdan|siparişim|paketim)\b", text):
             language = "tr"
         elif re.search(r"[ąćęłńóśźż]", text):
             language = "pl"
-        elif re.search(r"[äöüß]|\\b(meine?|ich|nicht)\\b", text):
+        elif re.search(r"[äöüß]|\b(meine?|ich|nicht)\b", text):
             language = "de"
         else:
             language = "en"

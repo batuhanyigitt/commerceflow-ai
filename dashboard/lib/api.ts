@@ -1,4 +1,5 @@
 import "server-only";
+import { connection } from "next/server";
 
 export type ReviewStatus = "pending" | "approved" | "rejected";
 
@@ -33,6 +34,9 @@ export async function apiRequest(path: string, init?: RequestInit): Promise<Resp
 }
 
 export async function apiGet<T>(path: string): Promise<T> {
+  // Panel data is per request. Without this, a page that reads no request data (no searchParams) is rendered
+  // once at build time, when the API and its key are not there, and that empty result would be served forever.
+  await connection();
   const response = await apiRequest(path);
   if (!response.ok) throw new Error(`Dashboard API returned ${response.status}`);
   return (await response.json()) as T;

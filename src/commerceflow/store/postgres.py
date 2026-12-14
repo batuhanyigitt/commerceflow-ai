@@ -61,6 +61,14 @@ SELECT external_id, status, currency, total::text AS total, modified_at, data, r
 FROM orders WHERE external_id = %(external_id)s
 """
 
+LIST_ORDERS = """
+SELECT external_id, status, currency, total::text AS total, modified_at, data, route, flags, needs_review
+FROM orders
+WHERE (%(before_id)s::bigint IS NULL OR external_id < %(before_id)s)
+ORDER BY external_id DESC
+LIMIT %(limit)s
+"""
+
 SAVE_RULE_RESULT = """
 UPDATE orders SET route = %(route)s, flags = %(flags)s, needs_review = %(needs_review)s, updated_at = now()
 WHERE external_id = %(external_id)s
@@ -147,6 +155,15 @@ RETURNING id
 SELECT_TICKET = """
 SELECT id, subject, body, order_external_id, status, triage, triage_error
 FROM tickets WHERE id = %(id)s
+"""
+
+LIST_TICKETS = """
+SELECT id, subject, body, order_external_id, status, triage, triage_error
+FROM tickets
+WHERE (%(status)s::text IS NULL OR status = %(status)s)
+  AND (%(before_id)s::bigint IS NULL OR id < %(before_id)s)
+ORDER BY id DESC
+LIMIT %(limit)s
 """
 
 SET_TICKET_TRIAGE = """
@@ -307,6 +324,18 @@ class PostgresStore:
             row = conn.execute("SELECT count(*) AS n FROM events").fetchone()
         return int(row["n"]) if row else 0
 
+    def list_orders(self, *, before_id: int | None = None, limit: int = 25) -> list[StoredOrder]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(LIST_ORDERS, {"before_id": before_id, "limit": limit}).fetchall()
+        return [
+            StoredOrder(
+                external_id=row["external_id"], status=row["status"], currency=row["currency"],
+                total=row["total"], modified_at=row["modified_at"], data=row["data"],
+                extra={"route": row["route"], "flags": row["flags"], "needs_review": row["needs_review"]},
+            )
+            for row in rows
+        ]
+
     def list_order_ids(self) -> list[int]:
         with self.pool.connection() as conn:
             rows = conn.execute("SELECT external_id FROM orders ORDER BY external_id").fetchall()
@@ -433,6 +462,13 @@ class PostgresStore:
         with self.pool.connection() as conn:
             row = conn.execute(SELECT_TICKET, {"id": ticket_id}).fetchone()
         return TicketRecord(**row) if row else None
+
+    def list_tickets(self, *, status: str | None = None, before_id: int | None = None,
+                     limit: int = 25) -> list[TicketRecord]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(LIST_TICKETS, {"status": status, "before_id": before_id,
+                                               "limit": limit}).fetchall()
+        return [TicketRecord(**row) for row in rows]
 
     def set_ticket_triage(self, ticket_id: int, status: str, result: dict[str, Any] | None = None,
                           error: str | None = None) -> None:

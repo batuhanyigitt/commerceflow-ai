@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hmac
+import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path as FilePath
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -18,7 +21,7 @@ from commerceflow import __version__
 from commerceflow.config import Settings, load_dotenv
 from commerceflow.pipeline import IngestStatus, ingest_woocommerce_webhook
 from commerceflow.review.decisions import DecisionError, ReviewConflict, decide
-from commerceflow.store.base import ReviewRecord, Store
+from commerceflow.store.base import ReviewRecord, Store, StoredOrder, TicketRecord
 from commerceflow.triage.service import TicketIn
 
 log = logging.getLogger("commerceflow.api")
@@ -56,6 +59,67 @@ def review_summary(review: ReviewRecord) -> dict[str, object]:
         "created_at": review.created_at,
         "decided_at": review.decided_at,
     }
+
+
+# <timestamp>-<suite>-<mode>.json, e.g. 20261209T164357Z-orders-live.json or ...-tools-live-subset-partial.json
+EVAL_REPORT = re.compile(r"^(\d{8}T\d{6,12}Z)-(orders|triage|tools)-([a-z0-9-]{1,40})\.json$")
+MAX_ID = 2**63 - 1
+
+
+def order_summary(order: StoredOrder) -> dict[str, object]:
+    """List view of an order: routing facts only. No customer block, no customer note."""
+    flags = order.extra.get("flags") or []
+    return {
+        "order_id": order.external_id,
+        "status": order.status,
+        "currency": order.currency,
+        "total": order.total,
+        "billing_country": order.data.get("billing_country"),
+        "shipping_country": order.data.get("shipping_country"),
+        "route": order.extra.get("route"),
+        "needs_review": bool(order.extra.get("needs_review")),
+        "flags": [flag["code"] for flag in flags if isinstance(flag, dict) and "code" in flag],
+        "modified_at": order.modified_at,
+    }
+
+
+def ticket_summary(ticket: TicketRecord) -> dict[str, object]:
+    """The triage and the draft a person will edit and send. The customer's own text stays out of the list."""
+    triage = ticket.triage or {}
+    return {
+        "ticket_id": ticket.id,
+        "order_id": ticket.order_external_id,
+        "subject": ticket.subject,
+        "status": ticket.status,
+        "language": triage.get("language"),
+        "category": triage.get("category"),
+        "priority": triage.get("priority"),
+        "summary": triage.get("summary"),
+        "suspicious_content": triage.get("suspicious_content"),
+        "draft_reply": triage.get("draft_reply"),
+        "warnings": triage.get("warnings") or [],
+        "error": ticket.triage_error,
+    }
+
+
+def latest_eval_reports(folder: FilePath) -> list[dict[str, object]]:
+    """The newest report per suite and mode. Names sort by time; unreadable files are skipped, not fatal."""
+    latest: dict[tuple[str, str], dict[str, object]] = {}
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        match = EVAL_REPORT.match(path.name)
+        if match is None:
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        summary = data.get("summary", data) if isinstance(data, dict) else None
+        if not isinstance(summary, dict):
+            continue
+        metrics = {key: value for key, value in summary.items()
+                   if value is None or isinstance(value, (bool, int, float, str))}
+        latest[(match[2], match[3])] = {"suite": match[2], "mode": match[3], "file": path.name, "metrics": metrics}
+    return [latest[key] for key in sorted(latest)]
 
 
 class ReviewDecisionIn(BaseModel):
@@ -226,6 +290,68 @@ def create_app(settings: Settings | None = None, store: Store | None = None) -> 
             "items": items,
             "next_before_id": items[-1]["id"] if len(rows) > limit else None,
         }
+
+    @app.get("/api/orders")
+    def list_dashboard_orders(
+        request: Request,
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+        before_id: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None,
+    ) -> dict[str, object]:
+        require_dashboard(request)
+        orders = request.app.state.store.list_orders(before_id=before_id, limit=limit + 1)
+        page = orders[:limit]
+        return {
+            "items": [order_summary(order) for order in page],
+            "next_before_id": page[-1].external_id if len(orders) > limit else None,
+        }
+
+    @app.get("/api/tickets")
+    def list_dashboard_tickets(
+        request: Request,
+        status: Literal["new", "triaged", "failed"] | None = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+        before_id: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None,
+    ) -> dict[str, object]:
+        require_dashboard(request)
+        tickets = request.app.state.store.list_tickets(status=status, before_id=before_id, limit=limit + 1)
+        page = tickets[:limit]
+        return {
+            "items": [ticket_summary(ticket) for ticket in page],
+            "next_before_id": page[-1].id if len(tickets) > limit else None,
+        }
+
+    @app.get("/api/executions")
+    def list_dashboard_executions(
+        request: Request,
+        limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    ) -> dict[str, object]:
+        require_dashboard(request)
+        execution_store: Store = request.app.state.store
+        return {
+            "jobs": [
+                {"job_id": job.id, "kind": job.kind, "status": job.status, "attempts": job.attempts,
+                 "max_attempts": job.max_attempts, "last_error": job.last_error, "created_at": job.created_at}
+                for job in execution_store.list_jobs(limit=limit)
+            ],
+            "attempts": [
+                {"execution_id": run.id, "job_id": run.job_id, "attempt": run.attempt, "outcome": run.outcome,
+                 "duration_ms": run.duration_ms, "error": run.error, "finished_at": run.finished_at}
+                for run in execution_store.list_executions(limit=limit)
+            ],
+            "llm_calls": [
+                {"call_id": call.id, "purpose": call.purpose, "provider": call.provider, "model": call.model,
+                 "outcome": call.outcome, "latency_ms": call.latency_ms, "input_tokens": call.input_tokens,
+                 "output_tokens": call.output_tokens,
+                 "cost_estimate": None if call.cost_estimate is None else str(call.cost_estimate),
+                 "created_at": call.created_at}
+                for call in execution_store.list_llm_calls(limit=limit)
+            ],
+        }
+
+    @app.get("/api/evals/latest")
+    def list_latest_evals(request: Request) -> dict[str, object]:
+        require_dashboard(request)
+        return {"items": latest_eval_reports(FilePath(settings.eval_results_dir))}
 
     @app.get("/api/stats")
     def get_dashboard_stats(request: Request) -> dict[str, object]:

@@ -2,10 +2,13 @@ import re
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
 
-from commerceflow.qa.checks import check_market
-from commerceflow.qa.server import serve_storefront
+pytest.importorskip("playwright.sync_api")  # without Playwright this file is skipped, not the whole run stopped
+
+from playwright.sync_api import expect, sync_playwright  # noqa: E402
+
+from commerceflow.qa.checks import check_market  # noqa: E402
+from commerceflow.qa.server import serve_storefront  # noqa: E402
 
 pytestmark = pytest.mark.browser
 

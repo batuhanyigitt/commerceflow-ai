@@ -15,7 +15,8 @@ import json
 import re
 from typing import Any
 
-from commerceflow.llm.base import LLMResult
+from commerceflow.evals.triage import TriageBaselineProvider
+from commerceflow.llm.base import LLMError, LLMProvider, LLMResult
 
 SYSTEM_FLAGS = {"TOTAL_MISMATCH", "UNKNOWN_STATUS", "UNSUPPORTED_CURRENCY"}
 RISK_FLAGS = {"HIGH_VALUE", "COUNTRY_MISMATCH", "BULK_QUANTITY"}
@@ -58,3 +59,21 @@ class RiskBaselineProvider:
         }
         return LLMResult(data=data, provider=self.name, model=self.model, latency_ms=0, input_tokens=0,
                          output_tokens=0)
+
+
+
+class BaselineProvider:
+    name = "baseline"
+    model = "rules-v1"
+
+    def __init__(self) -> None:
+        self.providers: dict[str, LLMProvider] = {
+            "risk_review": RiskBaselineProvider(),
+            "ticket_triage": TriageBaselineProvider(),
+        }
+
+    def complete_json(self, *, system: str, user: str, schema: dict[str, Any], schema_name: str) -> LLMResult:
+        provider = self.providers.get(schema_name)
+        if provider is None:
+            raise LLMError("schema is not supported by the offline baseline")
+        return provider.complete_json(system=system, user=user, schema=schema, schema_name=schema_name)

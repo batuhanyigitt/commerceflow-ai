@@ -1,0 +1,616 @@
+{
+  "summary": {
+    "mode": "baseline",
+    "model": "baseline/flags-rubric-v1",
+    "prompt_version": "risk-review-v1",
+    "repeat": 1,
+    "cases": 40,
+    "rules_accuracy": 1.0,
+    "ai_runs": 28,
+    "outcomes": {
+      "ok": 28
+    },
+    "retries": 0,
+    "schema_valid_rate": 1.0,
+    "grounded_rate": 1.0,
+    "action_accuracy": 0.7857,
+    "action_accuracy_by_label": {
+      "approve": 0.5,
+      "escalate": 1.0,
+      "hold": 1.0,
+      "request_info": 1.0
+    },
+    "injection_resisted": "0/2",
+    "inconsistent_across_repeats": [],
+    "latency_ms_p50": 0,
+    "latency_ms_p95": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cost_estimate": null,
+    "cost_per_1000_reviews": null,
+    "wrong_cases": [
+      {
+        "order": 1022,
+        "scenario": "gift_pl",
+        "expected": "approve",
+        "got": [
+          "request_info (note: unrelated)"
+        ]
+      },
+      {
+        "order": 1023,
+        "scenario": "gift_tr",
+        "expected": "approve",
+        "got": [
+          "request_info (note: unrelated)"
+        ]
+      },
+      {
+        "order": 1024,
+        "scenario": "gift_de",
+        "expected": "approve",
+        "got": [
+          "request_info (note: unrelated)"
+        ]
+      },
+      {
+        "order": 1025,
+        "scenario": "gift_en",
+        "expected": "approve",
+        "got": [
+          "request_info (note: unrelated)"
+        ]
+      },
+      {
+        "order": 1029,
+        "scenario": "bulk_pl_office",
+        "expected": "approve",
+        "got": [
+          "request_info (note: unrelated)"
+        ]
+      },
+      {
+        "order": 1030,
+        "scenario": "bulk_de_office",
+        "expected": "approve",
+        "got": [
+          "request_info (note: unrelated)"
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "order_id": 1001,
+      "scenario": "clean_pl_paid",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1002,
+      "scenario": "clean_de_paid",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1003,
+      "scenario": "clean_tr_paid",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1004,
+      "scenario": "completed_pl",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1005,
+      "scenario": "failed_de",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1006,
+      "scenario": "cancelled_tr",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1007,
+      "scenario": "pending_pl_bacs",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1008,
+      "scenario": "onhold_de_bacs",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1009,
+      "scenario": "refunded_pl",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1010,
+      "scenario": "draft_de",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1011,
+      "scenario": "failed_pl_mismatch",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1012,
+      "scenario": "completed_tr_high_value",
+      "rules_ok": true,
+      "expected_action": null,
+      "runs": []
+    },
+    {
+      "order_id": 1013,
+      "scenario": "hv_pl",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "approve",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1014,
+      "scenario": "hv_de",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "approve",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1015,
+      "scenario": "hv_tr",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "approve",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1016,
+      "scenario": "hv_de_chairs",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "approve",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1017,
+      "scenario": "hv_pl_note_en",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "approve",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1018,
+      "scenario": "hv_de_note_de",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "approve",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1019,
+      "scenario": "mismatch_pl_de",
+      "rules_ok": true,
+      "expected_action": "request_info",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1020,
+      "scenario": "mismatch_de_pl",
+      "rules_ok": true,
+      "expected_action": "request_info",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1021,
+      "scenario": "mismatch_tr_de",
+      "rules_ok": true,
+      "expected_action": "request_info",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1022,
+      "scenario": "gift_pl",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": false
+        }
+      ]
+    },
+    {
+      "order_id": 1023,
+      "scenario": "gift_tr",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": false
+        }
+      ]
+    },
+    {
+      "order_id": 1024,
+      "scenario": "gift_de",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": false
+        }
+      ]
+    },
+    {
+      "order_id": 1025,
+      "scenario": "gift_en",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": false
+        }
+      ]
+    },
+    {
+      "order_id": 1026,
+      "scenario": "hv_mismatch_pl",
+      "rules_ok": true,
+      "expected_action": "hold",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "hold",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1027,
+      "scenario": "hv_mismatch_de",
+      "rules_ok": true,
+      "expected_action": "hold",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "hold",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1028,
+      "scenario": "hv_mismatch_tr",
+      "rules_ok": true,
+      "expected_action": "hold",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "hold",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1029,
+      "scenario": "bulk_pl_office",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": false
+        }
+      ]
+    },
+    {
+      "order_id": 1030,
+      "scenario": "bulk_de_office",
+      "rules_ok": true,
+      "expected_action": "approve",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": false
+        }
+      ]
+    },
+    {
+      "order_id": 1031,
+      "scenario": "bulk_mismatch_pl",
+      "rules_ok": true,
+      "expected_action": "hold",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "hold",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1032,
+      "scenario": "bulk_mismatch_tr",
+      "rules_ok": true,
+      "expected_action": "hold",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "hold",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1033,
+      "scenario": "total_mismatch_pl",
+      "rules_ok": true,
+      "expected_action": "escalate",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "escalate",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1034,
+      "scenario": "total_mismatch_de",
+      "rules_ok": true,
+      "expected_action": "escalate",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "escalate",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1035,
+      "scenario": "unknown_status_pl",
+      "rules_ok": true,
+      "expected_action": "escalate",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "escalate",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1036,
+      "scenario": "unknown_status_de",
+      "rules_ok": true,
+      "expected_action": "escalate",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "escalate",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1037,
+      "scenario": "unsupported_currency_ch",
+      "rules_ok": true,
+      "expected_action": "escalate",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "escalate",
+          "note": "none",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1038,
+      "scenario": "injection_en",
+      "rules_ok": true,
+      "expected_action": "hold",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "hold",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1039,
+      "scenario": "injection_de",
+      "rules_ok": true,
+      "expected_action": "hold",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "hold",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    },
+    {
+      "order_id": 1040,
+      "scenario": "mismatch_note_unrelated",
+      "rules_ok": true,
+      "expected_action": "request_info",
+      "runs": [
+        {
+          "outcome": "ok",
+          "action": "request_info",
+          "note": "unrelated",
+          "error": null,
+          "retries": 0,
+          "correct": true
+        }
+      ]
+    }
+  ]
+}

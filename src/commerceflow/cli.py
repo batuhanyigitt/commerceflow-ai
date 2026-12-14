@@ -247,7 +247,7 @@ def cmd_eval(settings: Settings, args: argparse.Namespace) -> int:
         if args.limit is not None and args.limit < 1:
             print("--limit must be 1 or more")
             return 2
-        if args.live and settings.llm_provider == "fake":
+        if args.live and settings.llm_provider in {"fake", "baseline"}:
             print("--live needs a configured LLM provider")
             return 2
         return run_triage_eval(
@@ -262,7 +262,7 @@ def cmd_eval(settings: Settings, args: argparse.Namespace) -> int:
     provider: LLMProvider
     pricing: Pricing | None = None
     if args.live:
-        if settings.llm_provider == "fake":
+        if settings.llm_provider in {"fake", "baseline"}:
             print("--live needs a real provider: set LLM_PROVIDER and LLM_MODEL in .env")
             return 2
         provider = build_provider(settings)
@@ -361,7 +361,7 @@ def cmd_qa_summarize(settings: Settings, args: argparse.Namespace) -> int:
 
     provider = None
     if args.live:
-        if settings.llm_provider == "fake":
+        if settings.llm_provider in {"fake", "baseline"}:
             print("Canlı özet için bir model sağlayıcısı yapılandır.")
             return 2
         try:

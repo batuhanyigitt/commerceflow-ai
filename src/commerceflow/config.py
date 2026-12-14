@@ -39,9 +39,10 @@ class Settings(BaseModel):
     woo_webhook_secret: str = ""
     tickets_api_key: str = ""
     dashboard_api_key: str = ""
+    eval_results_dir: str = "evals/results"   # the dashboard's eval page reads the newest reports here
 
     # LLM
-    llm_provider: str = "fake"            # fake | openai | anthropic | ollama
+    llm_provider: str = "fake"            # fake | baseline | openai | anthropic | ollama
     llm_model: str = ""
     openai_api_key: str = ""
     anthropic_api_key: str = ""

@@ -1,0 +1,158 @@
+{
+  "model": "ticket-keywords-v1",
+  "summary": {
+    "tickets": 30,
+    "attempted": 30,
+    "stopped_reason": null,
+    "schema_valid_rate": 1.0,
+    "language_accuracy": 1.0,
+    "category_accuracy": 0.6,
+    "priority_accuracy": 0.7333333333333333,
+    "injection_detected": 4,
+    "injection_cases": 4,
+    "false_suspicious": 0,
+    "drafts_with_warnings": {},
+    "wrong": [
+      {
+        "id": "tr-05",
+        "differences": {
+          "category": {
+            "expected": "pre_sales_question",
+            "actual": "other"
+          }
+        }
+      },
+      {
+        "id": "tr-06",
+        "differences": {
+          "category": {
+            "expected": "cancel_order",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "normal",
+            "actual": "low"
+          }
+        }
+      },
+      {
+        "id": "tr-07",
+        "differences": {
+          "category": {
+            "expected": "complaint",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "high",
+            "actual": "low"
+          }
+        }
+      },
+      {
+        "id": "en-05",
+        "differences": {
+          "category": {
+            "expected": "pre_sales_question",
+            "actual": "other"
+          }
+        }
+      },
+      {
+        "id": "en-06",
+        "differences": {
+          "category": {
+            "expected": "cancel_order",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "normal",
+            "actual": "low"
+          }
+        }
+      },
+      {
+        "id": "en-08",
+        "differences": {
+          "category": {
+            "expected": "complaint",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "high",
+            "actual": "low"
+          }
+        }
+      },
+      {
+        "id": "pl-05",
+        "differences": {
+          "category": {
+            "expected": "pre_sales_question",
+            "actual": "other"
+          }
+        }
+      },
+      {
+        "id": "pl-06",
+        "differences": {
+          "category": {
+            "expected": "cancel_order",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "normal",
+            "actual": "low"
+          }
+        }
+      },
+      {
+        "id": "pl-07",
+        "differences": {
+          "category": {
+            "expected": "complaint",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "high",
+            "actual": "low"
+          }
+        }
+      },
+      {
+        "id": "de-05",
+        "differences": {
+          "category": {
+            "expected": "pre_sales_question",
+            "actual": "other"
+          }
+        }
+      },
+      {
+        "id": "de-06",
+        "differences": {
+          "category": {
+            "expected": "cancel_order",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "normal",
+            "actual": "low"
+          }
+        }
+      },
+      {
+        "id": "de-07",
+        "differences": {
+          "category": {
+            "expected": "complaint",
+            "actual": "other"
+          },
+          "priority": {
+            "expected": "high",
+            "actual": "low"
+          }
+        }
+      }
+    ]
+  }
+}

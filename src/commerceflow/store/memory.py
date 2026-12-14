@@ -77,6 +77,11 @@ class InMemoryStore:
     def list_order_ids(self) -> list[int]:
         return sorted(self.orders)
 
+    def list_orders(self, *, before_id: int | None = None, limit: int = 25) -> list[StoredOrder]:
+        with self._lock:
+            items = [o for o in self.orders.values() if before_id is None or o.external_id < before_id]
+        return sorted(items, key=lambda o: o.external_id, reverse=True)[:limit]
+
     # --- rules + review queue ---------------------------------------------------------------
     def save_rule_result(self, external_id: int, result: RuleResult) -> None:
         with self._lock:
@@ -138,6 +143,13 @@ class InMemoryStore:
     def get_ticket(self, ticket_id: int) -> TicketRecord | None:
         with self._lock:
             return self.tickets.get(ticket_id)
+
+    def list_tickets(self, *, status: str | None = None, before_id: int | None = None,
+                     limit: int = 25) -> list[TicketRecord]:
+        with self._lock:
+            items = [t for t in self.tickets.values() if (status is None or t.status == status)
+                     and (before_id is None or t.id < before_id)]
+        return sorted(items, key=lambda t: t.id, reverse=True)[:limit]
 
     def set_ticket_triage(self, ticket_id: int, status: str, result: dict[str, Any] | None = None,
                           error: str | None = None) -> None:

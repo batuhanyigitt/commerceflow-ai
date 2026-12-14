@@ -123,6 +123,15 @@ class TicketRecord:
 class Store(Protocol):
     def add_ticket(self, subject: str, body: str, order_external_id: int | None = None) -> int: ...
 
+    def list_tickets(self, *, status: str | None = None, before_id: int | None = None,
+                     limit: int = 25) -> list[TicketRecord]:
+        """Newest first. before_id: only tickets with a smaller id (the next page)."""
+        ...
+
+    def list_orders(self, *, before_id: int | None = None, limit: int = 25) -> list[StoredOrder]:
+        """Highest order number first. before_id: only orders with a smaller number (the next page)."""
+        ...
+
     def get_ticket(self, ticket_id: int) -> TicketRecord | None: ...
 
     def set_ticket_triage(self, ticket_id: int, status: str, result: dict[str, Any] | None = None,

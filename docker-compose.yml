@@ -6,7 +6,8 @@ services:
       POSTGRES_PASSWORD: commerceflow
       POSTGRES_DB: commerceflow
     ports:
-      - "5432:5432"
+      # Only this machine: the password above is a dev default, the database must not be reachable from the network.
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -15,16 +16,61 @@ services:
       timeout: 3s
       retries: 10
 
-  api:
-    build: .
-    env_file: .env
+  migrate:
+    build: &backend_build .
     environment:
-      DATABASE_URL: postgresql://commerceflow:commerceflow@db:5432/commerceflow
-    command: sh -c "python -m commerceflow.cli migrate && uvicorn commerceflow.api.app:app --host 0.0.0.0 --port 8000"
-    ports:
-      - "8000:8000"
+      DATABASE_URL: &backend_dsn postgresql://commerceflow:commerceflow@db:5432/commerceflow
+    command: ["python", "-m", "commerceflow.cli", "migrate"]
+    healthcheck:
+      disable: true
     depends_on:
       db:
+        condition: service_healthy
+
+  api:
+    build: *backend_build
+    env_file: .env
+    environment: &backend_env
+      DATABASE_URL: *backend_dsn
+      # Offline rules by default, so the demo needs no API key and costs nothing. COMPOSE_LLM_PROVIDER=openai uses the model.
+      LLM_PROVIDER: ${COMPOSE_LLM_PROVIDER:-baseline}
+    ports:
+      # Only this machine. A WooCommerce sandbox in Docker still reaches it at host.docker.internal:8000.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./evals/results:/app/evals/results:ro   # the dashboard's Evals page reads the reports from here
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    build: *backend_build
+    env_file: .env
+    environment: *backend_env
+    command: ["python", "-m", "commerceflow.cli", "worker"]
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  dashboard:
+    build: ./dashboard
+    environment:
+      API_BASE_URL: http://api:8000
+      DASHBOARD_API_KEY: ${DASHBOARD_API_KEY:-}
+      DASHBOARD_OPERATOR_USER: ${DASHBOARD_OPERATOR_USER:-}
+      DASHBOARD_OPERATOR_PASSWORD: ${DASHBOARD_OPERATOR_PASSWORD:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
         condition: service_healthy
 
 volumes:

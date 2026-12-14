@@ -19,8 +19,12 @@ def build_provider(settings: Settings, transport: HttpTransport | None = None) -
     kind = settings.llm_provider
     if kind == "fake":
         return FakeProvider()
+    if kind == "baseline":
+        from commerceflow.evals.baselines import BaselineProvider
+
+        return BaselineProvider()
     if kind not in REQUIRED:
-        raise RuntimeError(f"unknown LLM_PROVIDER '{kind}' (fake | openai | anthropic | ollama)")
+        raise RuntimeError(f"unknown LLM_PROVIDER '{kind}' (fake | baseline | openai | anthropic | ollama)")
     settings.require(*REQUIRED[kind])  # fail fast, before anything touches the network
     http = transport or HttpxTransport()
     if kind == "openai":

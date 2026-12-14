@@ -43,7 +43,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className={styles.main}>
       <h1>İnceleme kuyruğu</h1>
-      <Link href="/audit">Denetim geçmişi</Link>
+      <nav className={styles.links} aria-label="Panel sayfaları">
+        <Link href="/orders">Siparişler</Link>
+        <Link href="/tickets">Destek talepleri</Link>
+        <Link href="/executions">Çalıştırma geçmişi</Link>
+        <Link href="/evals">Eval sonuçları</Link>
+        <Link href="/audit">Denetim geçmişi</Link>
+      </nav>
       <section className={styles.section} aria-labelledby="agreement-heading">
         <h2 id="agreement-heading">AI–operatör uyumu</h2>
         {stats === null ? (

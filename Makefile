@@ -1,4 +1,13 @@
-.PHONY: install up down migrate api test lint test-db worker eval eval-live qa
+.PHONY: install up down migrate api test lint test-db worker eval eval-live qa demo setup
+
+setup:  ## create .env (or fill its empty secrets) with random values; never changes a value you set
+	python3 scripts/init_env.py
+
+demo: setup  ## the whole stack in Docker, offline (no API key), with 40 synthetic orders and 6 tickets
+	COMPOSE_LLM_PROVIDER=baseline docker compose up -d --build
+	python3 scripts/send_test_webhook.py --all | grep '^order_1026\.json: \(200\|202\) '
+	python3 scripts/send_test_tickets.py
+	@echo "Dashboard: http://localhost:3000 (sign in with DASHBOARD_OPERATOR_USER / DASHBOARD_OPERATOR_PASSWORD from .env)"
 
 qa:  ## run the local Chromium storefront scan
 	python -m commerceflow.cli qa run
@@ -37,8 +46,12 @@ test-db:  ## DB tests on a separate *_test database (its tables get truncated)
 worker:  ## process the job queue (Ctrl+C stops after the current job)
 	python -m commerceflow.cli worker
 
-eval:  ## baseline eval: no API key, no cost (the same gate CI runs)
+eval:  ## baseline evals: no API key, no cost (the same gates CI runs)
 	python -m commerceflow.cli eval orders --min-rules-accuracy 1.0 --min-schema-validity 1.0
+	python -m commerceflow.cli eval triage --min-schema-validity 1.0
+	python -m commerceflow.cli eval tools
 
-eval-live:  ## eval with the provider in .env (costs money)
+eval-live:  ## evals with the provider in .env (costs money)
 	python -m commerceflow.cli eval orders --live
+	python -m commerceflow.cli eval triage --live
+	python -m commerceflow.cli eval tools --live

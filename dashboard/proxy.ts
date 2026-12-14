@@ -26,5 +26,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/reviews/:path*", "/audit"],
+  // Every route except Next.js build assets: a new page is protected without anyone remembering to add it here.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };
