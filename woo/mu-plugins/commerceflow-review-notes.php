@@ -46,16 +46,77 @@ add_action('rest_api_init', function () {
     ]);
 });
 
-add_action('woocommerce_admin_order_data_after_order_details', 'commerceflow_render_order_review');
+add_action('add_meta_boxes_shop_order', 'commerceflow_add_order_review_box');
+add_action('add_meta_boxes_woocommerce_page_wc-orders', 'commerceflow_add_order_review_box');
+add_action('admin_enqueue_scripts', 'commerceflow_enqueue_order_review_styles');
+
+function commerceflow_add_order_review_box(): void
+{
+    $screen = get_current_screen();
+    add_meta_box('commerceflow-ai-review', __('CommerceFlow AI', 'commerceflow'),
+        'commerceflow_render_order_review', $screen, 'normal', 'high');
+}
+
+function commerceflow_enqueue_order_review_styles(): void
+{
+    $screen = get_current_screen();
+    if (!$screen || !in_array($screen->id, ['shop_order', 'woocommerce_page_wc-orders'], true)
+        || ($_GET['action'] ?? '') !== 'edit'
+    ) {
+        return;
+    }
+
+    wp_register_style('commerceflow-order-review', false, [], '1.0.0');
+    wp_enqueue_style('commerceflow-order-review');
+    wp_add_inline_style('commerceflow-order-review', <<<'CSS'
+#commerceflow-ai-review .inside { padding: 0; margin: 0; }
+.commerceflow-review {
+    padding: clamp(16px, 3vw, 26px);
+    color: #242046;
+    background: linear-gradient(120deg, #f1edff, #f7f8ff 60%, #eef7ff);
+}
+.commerceflow-review__header,
+.commerceflow-review__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.commerceflow-review__header { justify-content: space-between; }
+.commerceflow-review__title { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 650; }
+.commerceflow-review__mark {
+    display: grid; place-items: center; width: 34px; height: 34px;
+    border-radius: 9px; color: #fff; background: #4a2ca1; font-size: 12px; letter-spacing: .04em;
+}
+.commerceflow-review__reference { color: #50466d; font-size: 12px; font-weight: 600; }
+.commerceflow-review__metrics {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: 10px; margin: 16px 0;
+}
+.commerceflow-review__metrics > div {
+    min-width: 0; background: #fff; border: 1px solid #ded7f1;
+    padding: 12px 14px; border-radius: 10px;
+}
+.commerceflow-review__metrics dt { color: #50466d; font-size: 12px; }
+.commerceflow-review__metrics dd { margin: 5px 0 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.commerceflow-review__metrics [data-tone="high"],
+.commerceflow-review__metrics [data-tone="rejected"] { color: #9c2843; }
+.commerceflow-review__metrics [data-tone="medium"] { color: #865400; }
+.commerceflow-review__metrics [data-tone="low"],
+.commerceflow-review__metrics [data-tone="approved"] { color: #176247; }
+.commerceflow-review__footer { justify-content: space-between; color: #50466d; }
+.commerceflow-review .commerceflow-review__link { color: #fff; background: #4a2ca1; border-color: #4a2ca1; }
+.commerceflow-review .commerceflow-review__link:hover { color: #fff; background: #352075; border-color: #352075; }
+.commerceflow-review .commerceflow-review__link:focus-visible { outline: 2px solid #171038; outline-offset: 3px; }
+CSS);
+}
 
 /**
  * Show the last CommerceFlow decision delivered to this order.
  *
- * @param WC_Order $order WooCommerce order, including HPOS orders.
+ * @param WC_Order|WP_Post $order WooCommerce order or the legacy order post.
  */
 function commerceflow_render_order_review($order)
 {
-    if (!current_user_can('edit_shop_order', $order->get_id())) {
+    if ($order instanceof WP_Post) {
+        $order = wc_get_order($order->ID);
+    }
+    if (!$order instanceof WC_Order || !current_user_can('edit_shop_order', $order->get_id())) {
         return;
     }
 
@@ -74,10 +135,17 @@ function commerceflow_render_order_review($order)
         }
     }
 
-    echo '<section aria-label="' . esc_attr__('CommerceFlow AI', 'commerceflow') . '">';
-    echo '<h3>' . esc_html__('CommerceFlow AI', 'commerceflow') . '</h3>';
+    echo '<section class="commerceflow-review" aria-label="' . esc_attr__('CommerceFlow AI', 'commerceflow') . '">';
+    echo '<div class="commerceflow-review__header"><div class="commerceflow-review__title">';
+    echo '<span class="commerceflow-review__mark" aria-hidden="true">AI</span>';
+    echo esc_html__('AI risk review', 'commerceflow') . '</div>';
+    if ($summary !== null) {
+        echo '<span class="commerceflow-review__reference">'
+            . esc_html(sprintf(__('Review #%s', 'commerceflow'), $summary['id'])) . '</span>';
+    }
+    echo '</div>';
     if ($summary === null) {
-        echo '<p>' . esc_html__('No CommerceFlow decision found in the latest 25 private notes.', 'commerceflow') . '</p>';
+        echo '<p>' . esc_html__('No CommerceFlow review found in the latest 25 private notes.', 'commerceflow') . '</p>';
         echo '</section>';
         return;
     }
@@ -90,15 +158,18 @@ function commerceflow_render_order_review($order)
         'escalate' => __('Escalate', 'commerceflow'),
     ];
     $risks = ['low' => __('Low', 'commerceflow'), 'medium' => __('Medium', 'commerceflow'), 'high' => __('High', 'commerceflow')];
-    echo '<dl>';
-    echo '<dt>' . esc_html__('Operator decision', 'commerceflow') . '</dt><dd>' . esc_html($decisions[$summary['decision']]) . '</dd>';
-    if (isset($actions[$summary['action']])) {
-        echo '<dt>' . esc_html__('AI recommendation', 'commerceflow') . '</dt><dd>' . esc_html($actions[$summary['action']]) . '</dd>';
+    $unavailable = __('Unavailable', 'commerceflow');
+    $metrics = [
+        [__('AI recommendation', 'commerceflow'), $actions[$summary['action']] ?? $unavailable, ''],
+        [__('AI risk level', 'commerceflow'), $risks[$summary['risk']] ?? $unavailable, $summary['risk']],
+        [__('Operator decision', 'commerceflow'), $decisions[$summary['decision']], strtolower($summary['decision'])],
+        [__('WooCommerce status', 'commerceflow'), wc_get_order_status_name($order->get_status()), ''],
+    ];
+    echo '<dl class="commerceflow-review__metrics">';
+    foreach ($metrics as [$label, $value, $tone]) {
+        echo '<div><dt>' . esc_html($label) . '</dt><dd data-tone="' . esc_attr($tone) . '">'
+            . esc_html($value) . '</dd></div>';
     }
-    if (isset($risks[$summary['risk']])) {
-        echo '<dt>' . esc_html__('AI risk level', 'commerceflow') . '</dt><dd>' . esc_html($risks[$summary['risk']]) . '</dd>';
-    }
-    echo '<dt>' . esc_html__('Synced to WooCommerce', 'commerceflow') . '</dt><dd>' . esc_html(wc_format_datetime($note->date_created)) . '</dd>';
     echo '</dl>';
 
     $dashboard = defined('COMMERCEFLOW_DASHBOARD_URL') ? COMMERCEFLOW_DASHBOARD_URL : '';
@@ -106,10 +177,14 @@ function commerceflow_render_order_review($order)
         $dashboard = 'http://127.0.0.1:3000';
     }
     $url = $dashboard ? esc_url(rtrim($dashboard, '/') . '/reviews/' . $summary['id'], ['http', 'https']) : '';
+    echo '<div class="commerceflow-review__footer"><span>'
+        . esc_html(sprintf(__('Synced to WooCommerce %s', 'commerceflow'), wc_format_datetime($note->date_created)))
+        . '</span>';
     if ($url !== '') {
-        echo '<p><a href="' . $url . '">' . esc_html__('Open review in CommerceFlow', 'commerceflow') . '</a></p>';
+        echo '<a class="button commerceflow-review__link" href="' . $url . '">'
+            . esc_html__('Open review in CommerceFlow', 'commerceflow') . '</a>';
     }
-    echo '</section>';
+    echo '</div></section>';
 }
 
 /**
