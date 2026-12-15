@@ -1,10 +1,11 @@
 import json
+import secrets
 
 import pytest
 
 from commerceflow.security.webhook import sign, verify
 
-SECRET = "test-secret"
+SECRET = secrets.token_urlsafe(24)
 BODY = b'{"id": 1001, "total": "186.96"}'
 
 

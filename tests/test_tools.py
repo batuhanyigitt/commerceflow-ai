@@ -1,6 +1,8 @@
 """Read-only tools: the executor decides what runs, not the model. Every refusal is tested here."""
 
 import json
+import secrets
+from urllib.parse import urlunsplit
 
 import pytest
 
@@ -63,13 +65,16 @@ def test_unknown_ids_get_a_safe_not_found(executor):
 
 
 def test_a_crashing_handler_leaks_nothing(caplog):
+    password = secrets.token_urlsafe(24)
+    dsn = urlunsplit(("postgresql", f"admin:{password}@db", "/commerceflow", "", ""))
+
     def broken(_args):
-        raise RuntimeError("postgresql://admin:secret@db/commerceflow")
+        raise RuntimeError(dsn)
 
     spec = ToolSpec("get_order", "x", OrderIdArgs, "orders:read", broken)
     executor = ToolExecutor({"get_order": spec}, frozenset({"orders:read"}))
     assert executor.execute("get_order", {"order_id": 1}) == {"error": "tool_failed"}
-    assert "secret" not in caplog.text  # only the exception type is logged
+    assert password not in caplog.text  # only the exception type is logged
 
 
 def test_the_model_is_offered_only_read_tools(executor):

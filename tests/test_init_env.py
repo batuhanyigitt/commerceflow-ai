@@ -1,9 +1,10 @@
 """`make setup`: fills empty local secrets, never touches a value someone set, never weakens file permissions."""
 
 import importlib.util
+import secrets
 import stat
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("init_env", ROOT / "scripts" / "init_env.py")
@@ -52,8 +53,11 @@ def test_fresh_database_credentials_match_local_connection_url():
 
 
 def test_existing_local_database_password_is_preserved():
-    lines = ["DATABASE_URL=postgresql://commerceflow:previous%2Dpassword@localhost/commerceflow"]
+    password = secrets.token_urlsafe(24) + "@"
+    encoded = quote(password, safe="")
+    dsn = urlunsplit(("postgresql", f"commerceflow:{encoded}@localhost", "/commerceflow", "", ""))
+    lines = [f"DATABASE_URL={dsn}"]
     defaults = init_env.local_database_defaults(lines)
     completed, _ = init_env.complete(lines, defaults)
     assert completed[0] == lines[0]
-    assert "COMMERCEFLOW_DB_PASSWORD=previous-password" in completed
+    assert f"COMMERCEFLOW_DB_PASSWORD={password}" in completed

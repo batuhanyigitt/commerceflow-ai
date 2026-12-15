@@ -1,12 +1,13 @@
 import copy
 import json
+import secrets
 import threading
 
 from commerceflow.pipeline import IngestStatus, ingest_woocommerce_webhook
 from commerceflow.security.webhook import sign
 from commerceflow.store.memory import InMemoryStore
 
-SECRET = "test-secret"
+SECRET = secrets.token_urlsafe(24)
 
 
 def deliver(store, payload, topic="order.updated", secret=SECRET, signature=None, raw=None):

@@ -7,6 +7,7 @@ Set TEST_DATABASE_URL to enable them (see `make test-db`).
 import copy
 import json
 import os
+import secrets
 import threading
 
 import pytest
@@ -29,7 +30,7 @@ from commerceflow.security.webhook import sign  # noqa: E402
 from commerceflow.store.base import EventRecord  # noqa: E402
 from commerceflow.store.postgres import PostgresStore  # noqa: E402
 
-SECRET = "db-test-secret"
+SECRET = secrets.token_urlsafe(24)
 
 
 @pytest.fixture

@@ -1,4 +1,5 @@
 import json
+import secrets
 
 import pytest
 
@@ -13,7 +14,7 @@ from commerceflow.pipeline import IngestStatus  # noqa: E402
 from commerceflow.security.webhook import sign  # noqa: E402
 from commerceflow.store.memory import InMemoryStore  # noqa: E402
 
-SECRET = "api-test-secret"
+SECRET = secrets.token_urlsafe(24)
 
 
 @pytest.fixture
