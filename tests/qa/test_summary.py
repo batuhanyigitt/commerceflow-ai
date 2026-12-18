@@ -12,12 +12,14 @@ def test_baseline_keeps_exact_finding_id(tmp_path):
     summary = summarize_file(report)
     assert [item.test_id for item in summary.items] == ["de:price_currency"]
     assert summary.items[0].severity == "high"
+    assert summary.overall == "Findings reported: 1."
 
 
 def test_baseline_has_no_items_when_report_has_no_findings(tmp_path):
     report = tmp_path / "report.json"
     report.write_text('{"findings": []}', encoding="utf-8")
     assert summarize_file(report).items == []
+    assert summarize_file(report).overall == "No findings."
 
 
 def test_summary_rejects_a_finding_absent_from_report():

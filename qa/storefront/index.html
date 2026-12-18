@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Checkout test mağazası</title>
+  <title>Checkout test store</title>
 </head>
 <body>
   <main>
@@ -16,14 +16,15 @@
   </main>
   <script>
     const markets = {
+      en: ["en-US", "TRY", 449.9, "Add to cart", "Checkout", "Place order", "Order confirmed"],
       pl: ["pl-PL", "PLN", 49, "Dodaj do koszyka", "Przejdź do płatności", "Złóż zamówienie", "Zamówienie potwierdzone"],
       de: ["de-DE", "EUR", 12.9, "In den Warenkorb", "Zur Kasse", "Bestellen", "Bestellung bestätigt"],
       tr: ["tr-TR", "TRY", 449.9, "Sepete ekle", "Ödemeye geç", "Sipariş ver", "Sipariş onaylandı"],
     };
     const query = new URLSearchParams(location.search);
-    const market = query.get("market") ?? "tr";
+    const market = query.get("market") ?? "en";
     const [locale, currency, amount, addText, checkoutText, submitText, confirmation] =
-      Object.hasOwn(markets, market) ? markets[market] : markets.tr;
+      Object.hasOwn(markets, market) ? markets[market] : markets.en;
 
     document.documentElement.lang = locale;
     const displayCurrency = query.get("bug") === "currency" && market === "de" ? "USD" : currency;

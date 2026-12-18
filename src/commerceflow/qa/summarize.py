@@ -38,7 +38,7 @@ class UngroundedSummary(LLMInvalidOutput):
 
 
 SYSTEM_PROMPT = """\
-Summarize the supplied storefront QA findings.
+Summarize the supplied storefront QA findings in English.
 Use exact test IDs from the input. Separate observed failures from suspected causes.
 If the input has no findings, return an empty items list and say so in overall.
 """
@@ -74,10 +74,10 @@ def _baseline(_system: str, user: str, _schema_name: str) -> dict[str, Any]:
             "test_id": finding,
             "severity": severity,
             "title": f"{market.upper()} · {check}",
-            "likely_cause": "Rapor tek başına kök nedeni kanıtlamıyor.",
-            "suggested_next_step": "Bu pazarın ekran görüntüsünü ve Playwright trace kaydını incele.",
+            "likely_cause": "The report alone does not establish the root cause.",
+            "suggested_next_step": "Review the screenshot and Playwright trace for this market.",
         })
-    overall = f"{len(items)} bulgu raporlandı." if items else "Bulgu yok."
+    overall = f"Findings reported: {len(items)}." if items else "No findings."
     return {"overall": overall, "items": items}
 
 

@@ -409,23 +409,23 @@ def cmd_qa_summarize(settings: Settings, args: argparse.Namespace) -> int:
     provider = None
     if args.live:
         if settings.llm_provider in {"fake", "baseline"}:
-            print("Canlı özet için bir model sağlayıcısı yapılandır.")
+            print("Configure a model provider for live summaries.")
             return 2
         try:
             provider = build_provider(settings)
         except RuntimeError as exc:
-            print(f"QA özet sağlayıcısı yapılandırılamadı: {exc}")
+            print(f"Could not configure the QA summary provider: {exc}")
             return 2
 
     try:
         summary = summarize_file(Path(args.report), provider=provider)
     except (OSError, ValidationError, LLMInvalidOutput):
-        print("QA raporu okunamadı veya özet doğrulanamadı.")
+        print("Could not read the QA report or validate the summary.")
         return 2
     except (LLMError, LLMTransientError) as exc:
         status = re.match(r"HTTP (\d{3})\b", str(exc))
         code = f"HTTP {status.group(1)}" if status else type(exc).__name__
-        print(f"QA özeti durdu ({code}).")
+        print(f"QA summary stopped ({code}).")
         return 2
     print(summary.model_dump_json(indent=2))
     return 0

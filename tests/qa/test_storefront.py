@@ -27,6 +27,16 @@ def browser():
         yield chromium
 
 
+def test_default_storefront_uses_english(browser, storefront_url):
+    page = browser.new_page(locale="tr-TR")
+    try:
+        page.goto(storefront_url)
+        expect(page.locator("html")).to_have_attribute("lang", "en-US")
+        expect(page.locator("#add")).to_have_text("Add to cart")
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize(
     ("market", "locale", "currency", "add", "checkout", "submit", "confirmation"),
     [
