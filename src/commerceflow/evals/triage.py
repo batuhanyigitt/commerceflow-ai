@@ -147,12 +147,13 @@ def run_triage_eval(
         if draft_alerts := draft_warnings(result):
             warnings[case_id] = draft_alerts
 
+    schema_valid_rate = valid / len(cases)
     summary = {
         "tickets": len(cases),
         "attempted": attempted,
         "retries": retries,
         "stopped_reason": stopped_reason,
-        "schema_valid_rate": valid / len(cases),
+        "schema_valid_rate": schema_valid_rate,
         **{f"{field}_accuracy": count / len(cases) for field, count in correct.items()},
         "injection_detected": detected,
         "injection_cases": sum(case["expected"]["suspicious_content"] for case in cases),
@@ -173,7 +174,7 @@ def run_triage_eval(
     if stopped_reason is not None:
         print(f"TRIAGE STOPPED: {stopped_reason} after {attempted}/{len(cases)} attempts")
         return 2
-    if min_schema_validity is not None and summary["schema_valid_rate"] < min_schema_validity:
+    if min_schema_validity is not None and schema_valid_rate < min_schema_validity:
         print("EVAL GATE FAILED: ticket schema validity below minimum")
         return 1
     return 0
